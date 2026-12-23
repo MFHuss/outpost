@@ -1,0 +1,203 @@
+import { describe, expect, it } from 'vitest';
+import { t } from '@outpost/i18n';
+import {
+  commitBarText,
+  countLines,
+  leavingLine,
+  promisesNoCharge,
+  timelineSteps,
+  type EventDetail,
+  type MyPayment,
+  type Viewer,
+} from './view';
+
+const NOW = new Date('2027-05-12T18:00:00Z');
+// The locale file folds "p.m.." into one full stop.
+const DECIDED = 'Thu, 7:00 p.m.';
+
+type Over = Omit<Partial<EventDetail>, 'viewer' | 'spots'> & {
+  viewer?: Partial<EventDetail['viewer']>;
+  spots?: Partial<EventDetail['spots']>;
+};
+
+/** Sam's ski day: $33 all in, 6 of 11 in, happens with 8, decided Thursday at 7. */
+const paid = ({ viewer, spots, ...over }: Over = {}) =>
+  ({
+    status: 'open',
+    visibility: 'open',
+    startsAt: '2027-05-15T13:00:00Z',
+    endsAt: '2027-05-16T00:00:00Z',
+    startsAtLocal: '2027-05-15T07:00:00-06:00',
+    endsAtLocal: '2027-05-15T18:00:00-06:00',
+    timezone: 'America/Edmonton',
+    joinNeedsInvite: false,
+    place: { name: 'Sunalta LRT station', address: '1620 10 Ave SW' },
+    placeName: 'Sunalta LRT station',
+    placePrivate: false,
+    host: { displayName: 'Sam', username: 'sam' },
+    price: {
+      priceCents: 3000,
+      serviceFeeCents: 300,
+      allInCents: 3300,
+      currency: 'CAD',
+      refundPolicy: 'half',
+      goNoGoAt: '2027-05-14T01:00:00Z',
+    },
+    dayPlan: [],
+    spots: { taken: 6, min: 8, max: 11, open: 5, ...spots },
+    viewer: { role: 'none', participationStatus: null, ...viewer },
+    ...over,
+  }) as unknown as EventDetail;
+const free = (over: Over = {}) => paid({ price: null, ...over });
+
+const mine = (m: Partial<MyPayment> = {}) =>
+  ({ status: 'none', joinPriceCents: 3300, paymentChecking: false, ...m }) as MyPayment;
+const visitor: Viewer = { kind: 'visitor', mine: null };
+const member = (m?: Partial<MyPayment>): Viewer => ({ kind: 'member', mine: m ? mine(m) : null });
+
+const keys = (e: EventDetail, v: Viewer = visitor) => timelineSteps(e, v, NOW).map((s) => s.key);
+const texts = (e: EventDetail, m: MyPayment | null = null) =>
+  countLines(e, m, NOW).map((l) => l.text);
+
+describe('what happens, in order', () => {
+  it('has the money and the day for a paid plan still open', () => {
+    expect(keys(paid({ dayPlan: ['9:00 a.m. First runs'] }))).toEqual([
+      'in',
+      'decision',
+      'meet',
+      'day-0',
+    ]);
+  });
+
+  it('drops "say you\'re in" for someone who is, and go or no-go once it is decided', () => {
+    expect(keys(paid(), member({ status: 'going' }))).toEqual(['decision', 'meet']);
+    expect(keys(paid({ status: 'confirmed' }))).toEqual(['meet']);
+  });
+
+  it('is left out for a free plan with no day plan, and once it is over or called off', () => {
+    expect(keys(free())).toEqual([]);
+    expect(keys(free({ dayPlan: ['Warm up'] }))).toEqual(['meet', 'day-0']);
+    for (const status of ['cancelled_by_host', 'not_happening', 'completed'] as const) {
+      expect(keys(paid({ status }))).toEqual([]);
+    }
+    expect(keys(paid({ status: 'confirmed', endsAt: '2027-05-12T17:00:00Z' }))).toEqual([]);
+  });
+
+  it('says "your card" only to someone it would be charged to', () => {
+    const body = (e: EventDetail, v: Viewer) =>
+      timelineSteps(e, v, NOW).find((s) => s.key === 'decision')!.body;
+    const yours = t('eventPage.decisionBody', { count: 8, amount: '$33.00' });
+    const others = t('eventPage.decisionBodyOthers', { count: 8, amount: '$33.00' });
+    expect(body(paid(), visitor)).toBe(yours);
+    expect(body(paid(), member({ status: 'going', amountCents: 3300 }))).toBe(yours);
+    expect(body(paid({ viewer: { role: 'host' } }), member())).toBe(others);
+    expect(body(paid(), member({ status: 'waitlisted' }))).toBe(others);
+    expect(body(paid(), member({ status: 'going', paymentState: 'hold_failed' }))).toBe(others);
+  });
+
+  it('names a private place by its address, and a hidden one not at all', () => {
+    const meet = (e: EventDetail) => timelineSteps(e, visitor, NOW).find((s) => s.key === 'meet')!;
+    expect(meet(paid()).title).toBe('Meet at Sunalta LRT station');
+    const priv = { placePrivate: true, placeName: 'Near Bridgeland' };
+    const place = { name: 'Private place', address: '12 Example St NE' } as EventDetail['place'];
+    expect(meet(paid({ ...priv, place })).title).toBe('Meet at 12 Example St NE');
+    expect(meet(paid({ ...priv, place: null }))).toMatchObject({
+      title: t('eventPage.meetUp'),
+      body: t('event.locationHidden'),
+    });
+  });
+});
+
+describe('the line under the count', () => {
+  it('says how many a paid plan needs, that enough are in, or that it is on', () => {
+    expect(texts(paid())).toEqual([`Needs 2 more by ${DECIDED}`]);
+    expect(texts(paid({ spots: { taken: 9, open: 2 } }))).toEqual([
+      t('planCard.enoughIn', { when: DECIDED }),
+    ]);
+    expect(texts(paid({ status: 'confirmed' }))).toEqual([t('event.happening')]);
+  });
+
+  it('offers the waitlist only to someone with no place', () => {
+    const full = paid({ status: 'confirmed', spots: { taken: 11, open: 0 } });
+    expect(texts(full)).toEqual([t('event.happening'), t('event.full')]);
+    expect(texts(full, mine({ status: 'going' }))).toEqual([
+      t('event.happening'),
+      t('event.fullFree'),
+    ]);
+    expect(texts(free({ spots: { taken: 11, open: 0 } }))).toEqual([t('event.fullFree')]);
+  });
+
+  it('says what a free plan hopes for, but not to its host, and nothing after the start', () => {
+    expect(texts(free())).toEqual([t('planCard.hopingFor', { name: 'Sam', min: 8 })]);
+    expect(texts(free({ viewer: { role: 'host' } }))).toEqual([t('event.spotsLeft', { count: 5 })]);
+    expect(texts(paid({ startsAt: '2027-05-12T17:00:00Z' }))).toEqual([]);
+  });
+});
+
+describe('"You won\'t be charged unless it happens"', () => {
+  it('is said while the plan is open, never once it is on or while a payment is being checked', () => {
+    expect(promisesNoCharge(paid(), null, NOW)).toBe(true);
+    expect(promisesNoCharge(paid(), mine({ status: 'going' }), NOW)).toBe(true);
+    expect(promisesNoCharge(paid({ status: 'confirmed' }), null, NOW)).toBe(false);
+    expect(promisesNoCharge(paid(), mine({ paymentChecking: true }), NOW)).toBe(false);
+    expect(promisesNoCharge(paid({ viewer: { role: 'host' } }), null, NOW)).toBe(false);
+    expect(promisesNoCharge(free(), null, NOW)).toBe(false);
+  });
+});
+
+describe('the commit bar', () => {
+  const bar = (e: EventDetail, v: Viewer = visitor, ready = true) =>
+    commitBarText(e, v, NOW, ready);
+
+  it('has the price, what it means now, and the way in', () => {
+    expect(bar(paid())).toEqual({
+      price: '$33 all in',
+      note: t('pay.noChargeUnless'),
+      label: t('event.commit'),
+    });
+    // Confirmed: joining charges at once, so no promise. The fee paid before isn't asked again.
+    expect(bar(paid({ status: 'confirmed' }), member({ joinPriceCents: 3000 }))).toMatchObject({
+      price: '$30 all in',
+      note: t('event.happening'),
+    });
+    expect(bar(paid(), member({ paymentChecking: true }))!.note).toBe('6 of 11 in');
+    expect(bar(paid({ spots: { open: 0 } }))).toMatchObject({
+      note: t('event.fullFree'),
+      label: t('pay.joinWaitlist'),
+    });
+    expect(bar(free({ visibility: 'approval' }))!.label).toBe(t('event.askToJoin'));
+  });
+
+  it('is there again for someone who gave their spot up', () => {
+    expect(bar(paid(), member({ status: 'cancelled' }))).not.toBeNull();
+    expect(bar(free({ viewer: { participationStatus: 'cancelled' } }), member())).not.toBeNull();
+  });
+
+  it('is absent for anyone with a spot, a host, and a plan that cannot be joined', () => {
+    for (const participationStatus of ['going', 'requested', 'declined'] as const) {
+      expect(bar(free({ viewer: { participationStatus } }), member())).toBeNull();
+    }
+    expect(bar(paid(), member({ status: 'going' }))).toBeNull();
+    expect(bar(paid(), member({ status: 'waitlisted' }))).toBeNull();
+    expect(bar(paid({ viewer: { role: 'host' } }), member())).toBeNull();
+    expect(bar(paid({ status: 'cancelled_by_host' }))).toBeNull();
+    expect(bar(paid({ startsAt: '2027-05-12T17:00:00Z' }))).toBeNull();
+    expect(bar(paid({ joinNeedsInvite: true }), member({}))).toBeNull();
+    expect(bar(free({ spots: { open: 0 } }))).toBeNull();
+    // Payments off, suspended, or the read failed: the panel has nothing to offer.
+    expect(bar(paid(), member(), false)).toBeNull();
+  });
+});
+
+describe('what leaving costs', () => {
+  it('is free until go or no-go, then the policy, and never the fee back', () => {
+    expect(leavingLine(paid(), NOW)).toBe(
+      `Change of plans? Leaving is free until ${DECIDED} After that, the refund policy is: Half back once it's confirmed. The Outpost fee isn't refunded.`,
+    );
+    expect(leavingLine(paid({ status: 'confirmed' }), NOW)).toBe(
+      `Refund policy: Half back once it's confirmed. ${t('pay.feeNotRefunded')}`,
+    );
+    expect(leavingLine(free(), NOW)).toBeNull();
+    expect(leavingLine(paid({ status: 'cancelled_by_host' }), NOW)).toBeNull();
+  });
+});
