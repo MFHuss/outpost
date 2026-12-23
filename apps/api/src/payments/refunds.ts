@@ -121,8 +121,10 @@ export async function recordRefundedState(tx: Tx, payment: Payment) {
     where: { paymentId: payment.id, status: 'succeeded' },
     _sum: { amountCents: true },
   });
+  // A `failed` one is still owed until staff settle it, so another refund of the
+  // same payment going through does not end it.
   const open = await tx.refund.count({
-    where: { paymentId: payment.id, status: { in: ['pending', 'awaiting_refill'] } },
+    where: { paymentId: payment.id, status: { in: ['pending', 'awaiting_refill', 'failed'] } },
   });
   const full = (done._sum.amountCents ?? 0) >= payment.amountCents;
   await tx.participation.update({
@@ -143,7 +145,13 @@ export async function recordRefundedState(tx: Tx, payment: Payment) {
  *   rejoined, if they hold the spot now (`keptFeesBackOnHostCancel`), unless
  *   it is already on its way back;
  * - `charged`: everyone still going gets what is left of their current
- *   payment. An earlier one keeps the refund it already has.
+ *   payment;
+ * - `leavers`: every other charge on the event gets the rest of the host's
+ *   price: someone who left late and got part or nothing back, whatever became
+ *   of them or their account since, and the earlier payment of someone who left
+ *   and came back (Fahad, 2026-12-22). The host gave nothing for it, so none of
+ *   it stays theirs. The service fee stays kept, as for a leaver waiting for a
+ *   refill (`keptFees` is the only way it comes back).
  */
 export async function hostCancelRefunds(tx: Tx | PrismaService, eventId: string) {
   const waiting = await tx.refund.findMany({
@@ -181,7 +189,41 @@ export async function hostCancelRefunds(tx: Tx | PrismaService, eventId: string)
       .reduce((s, r) => s + r.amountCents, 0);
     return [{ participationId: part.id, payment, leftCents: payment.amountCents - already }];
   });
-  return { refills, keptFees, charged };
+
+  const captured = await tx.payment.findMany({
+    where: { eventId, status: 'captured' },
+    include: {
+      refunds: true,
+      participation: {
+        select: {
+          status: true,
+          payments: { orderBy: { attempt: 'desc' }, take: 1, select: { id: true } },
+        },
+      },
+    },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+  const leavers = captured.flatMap(({ refunds, participation, ...payment }) => {
+    const current = participation.payments[0]?.id === payment.id;
+    // Still in on this payment: `charged`. Waiting for a refill: `refills`.
+    if (current && participation.status === 'going') return [];
+    if (refunds.some((r) => r.status === 'awaiting_refill')) return [];
+    const leftCents = hostPartLeft(payment, refunds);
+    return leftCents > 0 ? [{ payment, current, leftCents }] : [];
+  });
+  return { refills, keptFees, charged, leavers };
+}
+
+/**
+ * What is left of the host's price of a payment after its refunds. A `failed`
+ * refund counts as given: the person is still owed it and staff settle it by
+ * hand (`settleRefundOutside`), so giving it again here would pay it twice.
+ */
+function hostPartLeft(payment: Payment, refunds: Refund[]) {
+  const given = refunds
+    .filter((r) => r.status !== 'cancelled')
+    .reduce((s, r) => s + r.amountCents - r.feeCents, 0);
+  return payment.amountCents - serviceFeeOf(payment) - given;
 }
 
 /**
@@ -287,10 +329,11 @@ export class Refunds {
       });
     }
     // A rejoin charge that was on its way when the host cancelled: the fee an
-    // earlier payment kept, and what the refill wait did not give back, come
-    // back now that this one has landed, if the spot was still theirs when the
-    // host cancelled (review of #118). Someone who lost it before (left,
-    // suspended, removed, account deleted) is a leaver: the policy stands.
+    // earlier payment kept comes back now that this one has landed, if the spot
+    // was still theirs when the host cancelled (review of #118). Someone who
+    // lost it before (left, suspended, removed, account deleted) is a leaver:
+    // the fee stays kept. The rest of the earlier payment came back with the
+    // cancel itself (`hostCancelRefunds`).
     if (
       reason === 'host_cancelled' &&
       payment.current &&
@@ -300,7 +343,6 @@ export class Refunds {
         tx,
         await keptServiceFees(tx, payment.participation.id, payment.id),
       );
-      await this.refilledAfterWait(tx, payment, { hostCancelled: true });
     }
   }
 
@@ -366,11 +408,12 @@ export class Refunds {
     feeCents: number,
     reason: RefundReason,
     status: 'pending' | 'awaiting_refill',
+    key = `refund:${payment.id}:${reason}`,
   ): Promise<Refund> {
     const refund = await tx.refund.create({
       data: {
         paymentId: payment.id,
-        idempotencyKey: `refund:${payment.id}:${reason}`,
+        idempotencyKey: key,
         amountCents,
         feeCents,
         reason,
@@ -549,19 +592,12 @@ export class Refunds {
    * twice. The difference to the host's whole price goes back on the earlier
    * payment, once (its own key), as a refill would have given. Returns whether
    * it did. A rejoin made after the wait ended pays again, as before (payments.md,
-   * "Leaving and rejoining").
-   *
-   * `hostCancelled`: the rejoin charge landed after the host cancelled, so it is
-   * refunded in full (`captureWithoutSpot`). The earlier payment then gets the
-   * host's whole price back too, as the host's cancel gives any cancellation
-   * still waiting for a refill. The caller has checked that the person held the
-   * spot when the host cancelled (`heldSpotAtHostCancel`); their status now
-   * does not count.
+   * "Leaving and rejoining"). If the host cancels before the charge lands, the
+   * cancel gives the earlier payment this rest itself (`hostCancelRefunds`).
    */
   private async refilledAfterWait(
     tx: Tx,
     payment: Pick<Payment, 'id' | 'participationId'>,
-    opts: { hostCancelled?: boolean } = {},
   ): Promise<boolean> {
     // When they joined again (a new card for that spot keeps the time).
     const rejoin = await tx.participation.findUniqueOrThrow({
@@ -569,11 +605,7 @@ export class Refunds {
       include: { event: { select: { startsAt: true } } },
     });
     const waitEnded = new Date(rejoin.event.startsAt.getTime() - LATE_CANCEL_MS);
-    if (
-      (!opts.hostCancelled && rejoin.status !== 'going') ||
-      !rejoin.committedAt ||
-      rejoin.committedAt >= waitEnded
-    ) {
+    if (rejoin.status !== 'going' || !rejoin.committedAt || rejoin.committedAt >= waitEnded) {
       return false;
     }
     // Refunds of an earlier payment that waited for a refill: written before the
@@ -648,12 +680,13 @@ export class Refunds {
 
   /**
    * Screen 5.11 after go/no-go: everyone still going gets everything back,
-   * the service fee included. Anyone who cancelled and is waiting for a refill
-   * gets the host's price back, as if the spot were refilled.
+   * the service fee included. Anyone who left gets what they have not had back
+   * of the host's price: one waiting for a refill as if the spot were refilled,
+   * one the policy gave part or nothing the rest.
    */
   async hostCancelled(tx: Tx, eventId: string) {
     await this.jobs.cancel(tx, 'pay_refill_settle', eventId);
-    const { refills, keptFees, charged } = await hostCancelRefunds(tx, eventId);
+    const { refills, keptFees, charged, leavers } = await hostCancelRefunds(tx, eventId);
     for (const { refund, amountCents } of refills) {
       const updated = await tx.refund.update({
         where: { id: refund.id },
@@ -669,8 +702,20 @@ export class Refunds {
     // flight gets it back when it lands (`captureWithoutSpot`).
     await this.refundKeptFees(tx, keptFees);
 
-    // Each person's current payment. An earlier one (they cancelled it themselves
-    // and rejoined) keeps the refund it already has, plus its fee as above.
+    // A key of its own: the same payment can get its kept fee back as well, above
+    // or when a rejoin charge lands.
+    for (const { payment, current, leftCents } of leavers) {
+      const key = `refund:${payment.id}:host_cancelled_rest`;
+      await this.newRefund(tx, payment, leftCents, 0, 'host_cancelled', 'pending', key);
+      if (current) {
+        await tx.participation.update({
+          where: { id: payment.participationId },
+          data: { paymentState: 'refund_pending' },
+        });
+      }
+    }
+
+    // The current payment of everyone still going.
     for (const { participationId, payment, leftCents } of charged) {
       if (leftCents > 0) {
         await this.newRefund(
