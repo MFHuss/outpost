@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import { t } from '@outpost/i18n';
-import { Paper } from '@/components/board';
+import { Paper, paperStyles } from '@/components/board';
 import { buttonStyles } from '@/components/button-styles';
+import { fieldBox } from '@/components/field-styles';
 import { Wordmark } from '@/components/wordmark';
 import { SupportContact } from '@/components/support-contact';
 import { env } from '@/lib/env';
@@ -46,8 +47,6 @@ async function load(token: string): Promise<Loaded> {
   }
 }
 
-const field =
-  'w-full rounded-md border-2 border-border-strong bg-surface px-4 py-3 text-base text-text outline-none focus:border-info';
 const nativeButton = (tone: 'primary' | 'secondary') =>
   `${buttonStyles({ tone, block: true })} focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-info ${
     tone === 'primary' ? 'hover:bg-accent-pressed' : 'hover:bg-surface-muted'
@@ -92,13 +91,13 @@ export default async function VenueAnswerPage({
         />
       ) : (
         <Paper className="p-5">
-          <p className="text-lg font-semibold text-text">
+          <h1 className="text-lg font-semibold text-text">
             {loaded.kind === 'slow_down'
               ? t('venueAnswer.slowDown')
               : loaded.kind === 'failed'
                 ? t('errors.generic')
                 : t('venueAnswer.notValid')}
-          </p>
+          </h1>
         </Paper>
       )}
       <SupportContact email={env().SUPPORT_EMAIL} />
@@ -145,7 +144,7 @@ function LinkPage({
           role="alert"
           tabIndex={-1}
           autoFocus
-          className="rounded-md border-2 border-danger bg-surface px-4 py-3 font-semibold text-danger outline-none"
+          className="rounded-md bg-danger-surface px-4 py-3 font-semibold text-danger outline-none forced-colors:border"
         >
           {t(errorMessageKey(error))}
         </p>
@@ -155,7 +154,7 @@ function LinkPage({
         <p className="text-sm font-bold text-text-muted">
           {t('venueAnswer.for', { venue: isolate(view.venueName) })}
         </p>
-        <h1 className="font-heading text-2xl font-bold text-text">{t(line.key, line.vars)}</h1>
+        <h1 className="text-2xl font-bold wrap-anywhere text-text">{t(line.key, line.vars)}</h1>
         {open && (
           <p className="text-base text-text">
             {t('venueAnswer.intro', { host, venue: isolate(view.venueName) })}
@@ -237,12 +236,7 @@ function LinkPage({
                 <label htmlFor="venue-reason" className="text-sm font-semibold text-text">
                   {t('venueAnswer.reasonLabel')}
                 </label>
-                <select
-                  id="venue-reason"
-                  name="reason"
-                  defaultValue=""
-                  className={`${field} min-h-12`}
-                >
+                <select id="venue-reason" name="reason" defaultValue="" className={fieldBox}>
                   <option value="">{t('venueAnswer.reasonNone')}</option>
                   <option value="fully_booked">{t('venueAnswer.reason.fully_booked')}</option>
                   <option value="too_big">{t('venueAnswer.reason.too_big')}</option>
@@ -289,7 +283,7 @@ function LinkPage({
         )}
       </Paper>
 
-      <details className="rounded-md border-2 border-dashed border-border-strong bg-surface p-4">
+      <details className={paperStyles('paper', 'px-5 py-3')}>
         <summary className="min-h-11 cursor-pointer py-2 font-semibold text-text">
           {t('venueAnswer.wrongTitle')}
         </summary>
@@ -336,7 +330,7 @@ function NoteField({ id, label }: { id: string; label: string }) {
         rows={2}
         maxLength={280}
         aria-describedby={`${id}-help`}
-        className={field}
+        className={`${fieldBox} py-3`}
       />
       <p id={`${id}-help`} className="text-sm text-text-muted">
         {t('venueAnswer.noteHelp')}

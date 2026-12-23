@@ -229,8 +229,8 @@ try {
         throw new Error(`${name}: ended up at ${page.url()}`);
       }
       await page.evaluate(() => document.fonts.ready);
-      // A full-page shot would leave the fixed tab bar in the middle of the page, so
-      // grow the viewport to the page height first and the bar sits at the bottom.
+      // Grow the viewport to the page height, so the header, which sticks to the top while
+      // you scroll, is at the top of the picture.
       const height = await page.evaluate(() => document.documentElement.scrollHeight);
       await page.setViewportSize({ width: 390, height });
       await page.waitForTimeout(400);

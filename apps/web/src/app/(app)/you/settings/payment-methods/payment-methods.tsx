@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { t } from '@outpost/i18n';
 import { ActionButton } from '@/components/action-button';
 import { Button } from '@/components/button';
+import { badgeStyles } from '@/components/chip-styles';
 import { useKeepFocusInList } from '@/components/swap-focus';
 import {
   CardForm,
@@ -35,9 +36,9 @@ export function PaymentMethods({
           {cards.map((card) => (
             <li key={card.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
               <CardLine card={card} />
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-x-5">
                 {card.isDefault ? (
-                  <span className="rounded-sm bg-surface-muted px-2 py-0.5 text-sm font-semibold text-text">
+                  <span className={`${badgeStyles} bg-surface-muted text-text`}>
                     {t('pay.defaultCard')}
                   </span>
                 ) : (
@@ -45,6 +46,7 @@ export function PaymentMethods({
                     action={makeDefaultCard}
                     args={[card.id]}
                     tone="quiet"
+                    className="px-0"
                     aria-label={t('pay.makeDefaultNamed', { card: cardLabel(card) })}
                   >
                     {t('pay.makeDefault')}
@@ -54,6 +56,7 @@ export function PaymentMethods({
                   action={removeCard}
                   args={[card.id]}
                   tone="quiet"
+                  className="px-0"
                   aria-label={t('pay.removeCardNamed', { card: cardLabel(card) })}
                   confirm={t('pay.removeConfirmNamed', { card: cardLabel(card) })}
                   confirmLabel={t('pay.removeCard')}

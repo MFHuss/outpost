@@ -1,5 +1,6 @@
 import { t, type MessageKey } from '@outpost/i18n';
 import { formatInZone } from '@outpost/validation';
+import { emailButtons, emailCard, emailFooter, emailPage, emailParagraph } from './email-layout.js';
 import type { Email } from './email.js';
 
 export interface EventSummary {
@@ -60,17 +61,12 @@ export function eventEmail(opts: {
     footer,
   ].join('\n');
 
-  const html = `<!doctype html><html><body style="margin:0;background:#FFF8F4;font-family:Helvetica,Arial,sans-serif;color:#2D1608">
-<div style="max-width:520px;margin:0 auto;padding:32px 20px">
-<p style="font-weight:700;font-size:18px;margin:0 0 24px">Outpost</p>
-${paragraphs.map((p) => `<p style="font-size:16px;line-height:1.5;margin:0 0 12px">${escapeHtml(p)}</p>`).join('\n')}
-<div style="background:#FFFFFF;border-radius:12px;padding:16px;margin:20px 0">
-<p style="font-size:17px;font-weight:700;margin:0 0 6px">${escapeHtml(opts.event.title)}</p>
-${details.map((d) => `<p style="font-size:15px;color:#7A4030;margin:0 0 4px">${escapeHtml(d)}</p>`).join('\n')}
-</div>
-<p style="margin:0 0 28px"><a href="${escapeHtml(opts.event.url)}" style="display:inline-block;background:#C84A26;color:#FFFFFF;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:999px">${escapeHtml(linkLabel)}</a></p>
-<p style="font-size:13px;color:#7A4030;line-height:1.5">${escapeHtml(footer)}</p>
-</div></body></html>`;
+  const html = emailPage([
+    ...paragraphs.map((p) => emailParagraph(escapeHtml(p))),
+    emailCard(escapeHtml(opts.event.title), details.map(escapeHtml)),
+    emailButtons([{ label: escapeHtml(linkLabel), url: escapeHtml(opts.event.url) }]),
+    emailFooter(escapeHtml(footer)),
+  ]);
 
   return { to: opts.to, subject, text, html, attachments: opts.attachments };
 }
@@ -94,16 +90,12 @@ export function plainEmail(opts: {
     ...(opts.link ? [`${opts.link.label}: ${opts.link.url}`, ''] : []),
     footer,
   ].join('\n');
-  const button = opts.link
-    ? `<p style="margin:20px 0 28px"><a href="${escapeHtml(opts.link.url)}" style="display:inline-block;background:#C84A26;color:#FFFFFF;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:999px">${escapeHtml(opts.link.label)}</a></p>`
-    : '';
-  const html = `<!doctype html><html><body style="margin:0;background:#FFF8F4;font-family:Helvetica,Arial,sans-serif;color:#2D1608">
-<div style="max-width:520px;margin:0 auto;padding:32px 20px">
-<p style="font-weight:700;font-size:18px;margin:0 0 24px">Outpost</p>
-${opts.paragraphs.map((p) => `<p style="font-size:16px;line-height:1.5;margin:0 0 12px">${escapeHtml(p)}</p>`).join('\n')}
-${button}
-<p style="font-size:13px;color:#7A4030;line-height:1.5">${escapeHtml(footer)}</p>
-</div></body></html>`;
+  const { link } = opts;
+  const html = emailPage([
+    ...opts.paragraphs.map((p) => emailParagraph(escapeHtml(p))),
+    ...(link ? [emailButtons([{ label: escapeHtml(link.label), url: escapeHtml(link.url) }])] : []),
+    emailFooter(escapeHtml(footer)),
+  ]);
   return {
     to: opts.to,
     subject: opts.subject,
@@ -172,10 +164,6 @@ export function breachNoticeEmail(facts: BreachNoticeFacts): Email {
   ];
   const subject = t('email.breachNotice.subject');
   const text = paragraphs.join('\n\n');
-  const html = `<!doctype html><html><body style="margin:0;background:#FFF8F4;font-family:Helvetica,Arial,sans-serif;color:#2D1608">
-<div style="max-width:520px;margin:0 auto;padding:32px 20px">
-<p style="font-weight:700;font-size:18px;margin:0 0 24px">Outpost</p>
-${paragraphs.map((p) => `<p style="font-size:16px;line-height:1.5;margin:0 0 12px">${escapeHtml(p)}</p>`).join('\n')}
-</div></body></html>`;
+  const html = emailPage(paragraphs.map((p) => emailParagraph(escapeHtml(p))));
   return { to: facts.to, subject, text, html };
 }

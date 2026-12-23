@@ -16,6 +16,10 @@ export function chipStyles(on = false, className = '') {
   ].join(' ');
 }
 
+/** A short state beside a name or an amount: "Default", "Paid". Add a background and a text colour. */
+export const badgeStyles =
+  'inline-flex min-h-6 items-center rounded-pill px-2.5 text-caption font-semibold forced-colors:border';
+
 /** A small read-only tag on a card or page (not a control). */
 export const tagStyles =
   'inline-flex min-h-7 items-center rounded-pill bg-accent-surface px-3 text-caption font-semibold text-accent-pressed';

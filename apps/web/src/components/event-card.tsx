@@ -45,6 +45,8 @@ export interface EventCardProps {
    */
   stage?: 'open' | 'confirmed' | 'closed';
   tags?: string[];
+  /** A row leaves its tags out unless someone is choosing (Explore). */
+  showTags?: boolean;
   friendsGoing?: Person[];
   /** Makes the whole card a link to the event page. */
   href?: string;
@@ -89,6 +91,7 @@ export function EventCard({
   goNoGoAt,
   stage = 'open',
   tags = [],
+  showTags = variant === 'photo',
   friendsGoing = [],
   href,
   badge,
@@ -286,7 +289,7 @@ export function EventCard({
             </span>
           </div>
         )}
-        {photo && tags.length > 0 && (
+        {showTags && tags.length > 0 && (
           <ul className="mt-1.5 flex flex-wrap gap-1.5">
             {tags.slice(0, 3).map((tag) => (
               <li key={tag} className={tagStyles}>

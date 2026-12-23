@@ -45,6 +45,7 @@ export function EventSummaryCard({
   variant,
   showDate = true,
   showNote = false,
+  showTags,
   when,
   reason,
   action,
@@ -56,7 +57,7 @@ export function EventSummaryCard({
   /** Show the host's note, if there is one. At most two notes on a screen. */
   showNote?: boolean;
   now?: Date;
-} & Pick<EventCardProps, 'variant' | 'when' | 'reason' | 'action'>) {
+} & Pick<EventCardProps, 'variant' | 'showTags' | 'when' | 'reason' | 'action'>) {
   const note = hostNote(event);
   return (
     <EventCard
@@ -80,6 +81,7 @@ export function EventSummaryCard({
         !isJoinableNow(event, now) ? 'closed' : event.status === 'confirmed' ? 'confirmed' : 'open'
       }
       tags={event.tags.filter((tag) => tag.category !== 'activity').map((tag) => tag.label)}
+      showTags={showTags}
       badge={badgeFor(event, now)}
       paymentNote={paymentNote(event, now)}
       coverUrl={event.coverUrl}

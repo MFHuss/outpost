@@ -102,7 +102,7 @@ export function MyRecaps({ initial }: { initial: Page }) {
                     alt={altText(t, title, { uploader: null })}
                     referrerPolicy="no-referrer"
                     onError={() => void onImageError(r.id)}
-                    className="aspect-square w-full rounded-sm bg-surface-muted object-cover"
+                    className="aspect-square w-full rounded-md bg-surface-muted object-cover"
                   />
                 )}
                 {broken.has(r.id) && (

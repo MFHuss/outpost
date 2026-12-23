@@ -18,7 +18,7 @@ export function PolicyRecordPanel({
     <div className="flex flex-col gap-4 border-t border-border pt-4">
       {asks.length > 0 && (
         <section className="flex flex-col gap-4">
-          <h3 className="font-body text-base font-bold text-text">{t('policies.waitingTitle')}</h3>
+          <h3 className="text-base font-bold text-text">{t('policies.waitingTitle')}</h3>
           <PolicyAnswer asks={asks} />
         </section>
       )}
@@ -29,7 +29,7 @@ export function PolicyRecordPanel({
           aria-labelledby="policy-record"
           className="flex flex-col gap-2"
         >
-          <h3 id="policy-record" className="font-body text-base font-bold text-text">
+          <h3 id="policy-record" className="text-base font-bold text-text">
             {t('policies.recordTitle')}
           </h3>
           <ul className="flex flex-col gap-1 text-sm text-text">

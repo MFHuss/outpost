@@ -33,7 +33,7 @@ export default function AppError({
       <h1
         ref={heading}
         tabIndex={-1}
-        className="text-3xl leading-tight font-bold text-text outline-none sm:text-4xl"
+        className="text-2xl font-bold text-text outline-none md:text-3xl"
       >
         {t('errors.pageFailedTitle')}
       </h1>
