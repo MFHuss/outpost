@@ -38,13 +38,21 @@ export function CommunityCard({ community: c }: { community: Summary }) {
       <span className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-note">
         {c.coverUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- our CDN, already resized
-          <img src={c.coverUrl} alt="" className="size-full object-cover" />
+          <img
+            loading="lazy"
+            decoding="async"
+            src={c.coverUrl}
+            alt=""
+            className="size-full object-cover"
+          />
         ) : (
           <UsersThree aria-hidden className="size-7 text-accent-pressed" />
         )}
       </span>
       <span className="flex min-w-0 flex-col gap-1">
-        <span className="font-heading text-lg leading-snug font-bold text-text">{c.name}</span>
+        <span className="font-heading text-lg leading-snug font-bold wrap-anywhere text-text">
+          {c.name}
+        </span>
         <span className="text-sm text-text-muted">
           {t('community.membersCount', { count: c.memberCount })}
           {c.neighbourhood && ` · ${c.neighbourhood}`}
@@ -76,9 +84,9 @@ export function CommunityCard({ community: c }: { community: Summary }) {
 
 export function CommunityList({ communities }: { communities: Summary[] }) {
   return (
-    <ul className="grid gap-x-5 gap-y-7 pt-2 sm:grid-cols-2">
+    <ul className="grid grid-cols-1 gap-x-5 gap-y-7 pt-2 sm:grid-cols-2">
       {communities.map((c) => (
-        <li key={c.id} className="flex">
+        <li key={c.id} className="flex min-w-0">
           <CommunityCard community={c} />
         </li>
       ))}

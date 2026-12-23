@@ -8,6 +8,12 @@ type Notification = Schemas['NotificationDto'];
 /** Someone else's text inside one of our sentences, in a first-strong isolate. */
 const isolate = (s: string) => `⁨${s}⁩`;
 
+/** What a screen reader says for a row: the dot and the bold text are visual only. */
+export function notificationLabel(n: Notification, when: string): string {
+  const text = `${notificationText(n)}, ${when}`;
+  return n.read ? text : `${t('inbox.unread')} ${text}`;
+}
+
 export function notificationText(n: Notification): string {
   const p = n.payload;
   const title = p.eventTitle ?? '';

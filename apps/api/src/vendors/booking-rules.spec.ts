@@ -2,6 +2,7 @@ import {
   answerBy,
   answerOutcome,
   changeEffect,
+  cohostEndedReason,
   HOUR,
   hostEndedReason,
   isPast,
@@ -177,6 +178,15 @@ describe('linkEnding (the venue page)', () => {
     expect(hostEndedReason(b('declined', 'venue_flagged'))).toBeNull();
     expect(hostEndedReason(b('declined', 'venue_stopped_emails'))).toBeNull();
     expect(hostEndedReason(b('cancelled', 'host_withdrew'))).toBe('host_withdrew');
+  });
+
+  it('keeps what happened to the host’s account or event from a co-host (F012)', () => {
+    for (const reason of ['host_suspended', 'removed_by_staff', 'account_deleted']) {
+      expect(cohostEndedReason(b('cancelled', reason))).toBeNull();
+      expect(hostEndedReason(b('cancelled', reason))).toBe(reason);
+    }
+    expect(cohostEndedReason(b('declined', 'venue_flagged'))).toBeNull();
+    expect(cohostEndedReason(b('cancelled', 'host_withdrew'))).toBe('host_withdrew');
   });
 });
 

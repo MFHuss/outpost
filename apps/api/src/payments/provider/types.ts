@@ -169,6 +169,7 @@ export interface PaymentProvider {
   createCustomer(ref: CustomerRef, idempotencyKey: string): Promise<{ id: string }>;
   createSetupIntent(customerId: string, idempotencyKey: string): Promise<SetupIntentResult>;
   retrieveSetupIntent(id: string): Promise<SetupIntentResult>;
+  /** Resolves when the card is no longer on the customer, one already gone included. */
   detachPaymentMethod(providerPaymentMethodId: string): Promise<void>;
 
   // Holds, charges, capture and release ---------------------------------------

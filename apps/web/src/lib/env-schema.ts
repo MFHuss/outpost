@@ -33,6 +33,12 @@ const schema = z
       .optional(),
     // The APP_ENV of the API this server calls; signed too, so dev's headers fail on staging.
     VISITOR_ADDRESS_ENV: z.enum(['local', 'dev', 'staging', 'prod']).optional(),
+    // Browser tests only: made-up policy texts, as JSON (e2e/support/policies.ts).
+    LOCAL_POLICY_TEXTS: z.string().optional(),
+  })
+  // Real texts are reviewed files in src/content/policies (ADR 0052), never a setting.
+  .refine((e) => !e.LOCAL_POLICY_TEXTS || e.AUTH_MODE === 'local', {
+    message: 'LOCAL_POLICY_TEXTS is only allowed when AUTH_MODE=local',
   })
   .refine((e) => !e.VISITOR_ADDRESS_SECRET || e.VISITOR_ADDRESS_ENV, {
     message: "VISITOR_ADDRESS_ENV (the API's APP_ENV) is required with VISITOR_ADDRESS_SECRET",
@@ -71,5 +77,6 @@ export function parseEnv(source: Record<string, string | undefined>): WebEnv {
     // Trimmed, so a pasted newline does not change or switch off the secret.
     VISITOR_ADDRESS_SECRET: source.VISITOR_ADDRESS_SECRET?.trim() || undefined,
     VISITOR_ADDRESS_ENV: source.VISITOR_ADDRESS_ENV?.trim() || undefined,
+    LOCAL_POLICY_TEXTS: source.LOCAL_POLICY_TEXTS || undefined,
   });
 }

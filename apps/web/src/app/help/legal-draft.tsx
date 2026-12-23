@@ -13,7 +13,7 @@ export function LegalDraft({ title, children }: { title: string; children?: Reac
       <header className="flex flex-col gap-3">
         <Link
           href="/help"
-          className="self-start text-sm font-semibold text-accent-pressed underline-offset-4 hover:underline"
+          className="tap-link self-start text-sm font-semibold text-accent-pressed underline-offset-4 hover:underline"
         >
           {t('help.backToHelp')}
         </Link>

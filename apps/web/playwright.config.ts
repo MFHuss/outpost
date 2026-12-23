@@ -2,6 +2,7 @@
 // (e2e/stack.mjs: API, worker and webhook pump with the fake payment provider)
 // and `next start`; Postgres must already be up, migrated and seeded with --dev.
 import { defineConfig, devices } from '@playwright/test';
+import { TEST_POLICY_TEXTS } from './e2e/support/policies';
 
 const CI = !!process.env.CI;
 const API_PORT = Number(process.env.E2E_API_PORT ?? 3101);
@@ -38,6 +39,8 @@ const phone = {
   viewport: { width: 390, height: 844 },
 };
 
+const POLICIES = /policies\.spec\.ts$/;
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -61,10 +64,18 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop',
+      testIgnore: POLICIES,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 900 } },
     },
     // Key flows at phone width: the specs tag them @phone.
-    { name: 'phone', use: phone, grep: /@phone/ },
+    { name: 'phone', use: phone, grep: /@phone/, testIgnore: POLICIES },
+    // Publishing a policy asks everyone on the stack, so this runs once the rest is done.
+    {
+      name: 'policies',
+      testMatch: POLICIES,
+      use: phone,
+      dependencies: ['desktop', 'phone'],
+    },
   ],
   webServer: [
     {
@@ -85,6 +96,9 @@ export default defineConfig({
         APP_URL,
         AUTH_MODE: 'local',
         UPLOAD_ORIGIN: `http://127.0.0.1:${API_PORT + 1}`,
+        // The site knows these made-up texts from the start; the API publishes them only when
+        // policies.spec.ts says so (`publish-policies` in e2e/stack.mjs).
+        LOCAL_POLICY_TEXTS: JSON.stringify(TEST_POLICY_TEXTS),
       },
       reuseExistingServer: !CI,
       timeout: 60_000,

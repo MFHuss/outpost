@@ -20,7 +20,7 @@ export default async function PrivateInterestsPage() {
       <div className="flex flex-col gap-2">
         <Link
           href="/you/settings"
-          className="text-sm font-semibold text-text-muted underline-offset-4 hover:underline"
+          className="tap-link self-start text-sm font-semibold text-text-muted underline-offset-4 hover:underline"
         >
           {t('you.settings')}
         </Link>

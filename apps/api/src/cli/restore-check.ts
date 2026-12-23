@@ -9,11 +9,10 @@
 //   numbers about the data. scripts/compliance/restore-drill.sh reads this one.
 // Never row contents. Exit code 0 when the schema is the expected version and
 // every table was readable, 1 when not, 2 when the check could not run.
-import '../load-env.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import pg from 'pg';
-import { databaseUrlFromEnv } from '../config/env.js';
+import { databaseConfig, describeError } from './command.js';
 import { latestMigration, runRestoreCheck } from './restore-check-report.js';
 
 /** The -migrate image keeps the migrations under /opt/migrate; a checkout keeps them in prisma/. */
@@ -29,18 +28,17 @@ if (!dir) {
   process.exit(2);
 }
 
-const client = new pg.Client({ connectionString: databaseUrlFromEnv() });
+let client: pg.Client | undefined;
 try {
+  client = new pg.Client(databaseConfig());
   await client.connect();
   const result = await runRestoreCheck(client, latestMigration(dir));
   process.stdout.write(`RESTORE_CHECK_COUNTS ${JSON.stringify(result.counts)}\n`);
   process.stdout.write(`RESTORE_CHECK ${JSON.stringify(result.summary)}\n`);
   process.exitCode = result.summary.passed ? 0 : 1;
 } catch (error) {
-  console.error(
-    `Restore check failed: ${error instanceof Error ? error.message : 'unknown error'}`,
-  );
+  console.error(`Restore check failed: ${describeError(error)}`);
   process.exitCode = 2;
 } finally {
-  await client.end().catch(() => {});
+  await client?.end().catch(() => {});
 }

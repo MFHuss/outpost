@@ -23,6 +23,7 @@ describe.skipIf(!url)('Stripe provider against stripe-mock', () => {
     expect(typeof si.clientSecret).toBe('string');
     const again = await stripe.retrieveSetupIntent(si.id);
     expect(again.id).toMatch(/^seti_/);
+    await stripe.detachPaymentMethod('pm_123');
   });
 
   it('places, captures and cancels holds, and refunds', async () => {

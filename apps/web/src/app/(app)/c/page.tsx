@@ -81,7 +81,7 @@ export default async function CommunitiesPage({
         {filtered && (
           <Link
             href="/c"
-            className="self-start text-sm font-semibold text-accent-pressed hover:underline"
+            className="tap-link self-start text-sm font-semibold text-accent-pressed hover:underline"
           >
             {t('explore.clear')}
           </Link>
