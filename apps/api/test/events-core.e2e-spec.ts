@@ -666,13 +666,14 @@ describe('Events core (e2e)', () => {
       return `${String(w.hour).padStart(2, '0')}:${String(w.minute).padStart(2, '0')}`;
     };
     // The first date starts in about 20 minutes; the new time is 10 minutes from
-    // now, on the same local day (so never across midnight).
+    // now, on the same local day. From 23:40 to 23:50 that would cross midnight, so
+    // both move to before it: a start in about 10 minutes and a new time in 5.
     let soon = new Date(Math.floor((Date.now() + 20 * 60_000) / 60_000) * 60_000);
     let back = 10;
     const [hh, mm] = local(soon).split(':').map(Number) as [number, number];
     if (hh * 60 + mm < back) {
-      soon = new Date(soon.getTime() + 10 * 60_000);
-      back = 20;
+      soon = new Date(soon.getTime() - 10 * 60_000);
+      back = 5;
     }
     await prisma.event.update({
       where: { id: dates[0]!.id },
