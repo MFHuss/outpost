@@ -186,6 +186,8 @@ As registered in `apps/api/src/payments/payment-webhooks.ts` (as of 2026-12-16):
 - `charge.refunded`, `charge.refund.updated`, `refund.updated`, `refund.failed` (UNVERIFIED which of them an account sends)
 - `account.updated` (Connect)
 
-Not handled yet: `charge.dispute.*` (see the Disputes item in [open-questions.md](../open-questions.md)) and `identity.verification_session.*`. They are acknowledged and recorded in the inbox, but nothing acts on them.
+- `charge.dispute.*`, only to tell a person (added 2026-12-22): it logs `payment_dispute`, which raises an [alarm](../operations/payments-alarms.md#dispute). No money moves and nothing is posted (see the Disputes item in [open-questions.md](../open-questions.md))
+
+Not handled yet: `identity.verification_session.*`. They are acknowledged and recorded in the inbox, but nothing acts on them.
 
 Each handled event is signature-checked, written to the `webhook_inbox` table (unique on the event id), acknowledged with 200, and then processed by a worker.
