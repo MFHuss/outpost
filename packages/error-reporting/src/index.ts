@@ -1,7 +1,7 @@
 import type { ErrorEvent, EventHint, StackFrame } from '@sentry/core';
 
 /**
- * What an error report may hold (ADR 0064). One rule for the browser, the web server, the
+ * What an error report may hold (ADR 0065). One rule for the browser, the web server, the
  * API and the worker: the report is built again from a short list of parts that come from
  * our own code, and everything else the SDK collected is left behind. A new field in a
  * later SDK version is therefore left out too, until someone adds it here.

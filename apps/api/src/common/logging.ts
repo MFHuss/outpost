@@ -379,7 +379,7 @@ export function isProbe(url: string | undefined): boolean {
 }
 
 /**
- * Also sends the error behind each line at level 50 and above to Sentry (ADR 0064), so its
+ * Also sends the error behind each line at level 50 and above to Sentry (ADR 0065), so its
  * rule is the error alarm's: something is broken on our side. What a report holds is decided in
  * `@outpost/error-reporting`; nothing else from the line goes with it.
  */

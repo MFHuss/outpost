@@ -37,7 +37,7 @@ describe('Content-Security-Policy', () => {
     expect(withStripe['script-src']).toContain("'strict-dynamic'");
   });
 
-  it('lets error reports out to the DSN host only, and only when one is set (ADR 0064)', () => {
+  it('lets error reports out to the DSN host only, and only when one is set (ADR 0065)', () => {
     const connect = (errorReportingDsn?: string) =>
       directives(
         contentSecurityPolicy({

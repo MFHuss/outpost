@@ -114,7 +114,7 @@ const schema = z
     APP_URL: optional,
     /** Verified SES sender. Unset: emails are written to .mail/ and logged. */
     EMAIL_FROM: optional,
-    /** Error reports to Sentry (ADR 0064). Unset or empty: off. Never printed when it is wrong. */
+    /** Error reports to Sentry (ADR 0065). Unset or empty: off. Never printed when it is wrong. */
     SENTRY_DSN: optional
       .transform((v) => v?.trim() || undefined)
       .refine((v) => v === undefined || !!reportingOrigin(v), {

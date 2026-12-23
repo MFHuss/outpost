@@ -14,7 +14,7 @@ export async function register() {
 
 /**
  * An error a page, action or route handler threw. Next.js has already logged it. The request is
- * left alone on purpose: only the error and the route's pattern go on (ADR 0064).
+ * left alone on purpose: only the error and the route's pattern go on (ADR 0065).
  */
 export const onRequestError: Instrumentation.onRequestError = async (error, _request, context) => {
   if (process.env.NEXT_RUNTIME !== 'nodejs' || !process.env.NEXT_PUBLIC_SENTRY_DSN) return;

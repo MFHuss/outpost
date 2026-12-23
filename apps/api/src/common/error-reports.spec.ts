@@ -22,7 +22,7 @@ class ProbeController {
 }
 
 // In its own file because nestjs-pino keeps one root logger per process (see worker/logging.spec.ts).
-describe('error reports from the API and worker (ADR 0064)', () => {
+describe('error reports from the API and worker (ADR 0065)', () => {
   let app: INestApplication;
   const sent: string[] = [];
   const reports = () =>

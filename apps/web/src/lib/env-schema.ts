@@ -19,7 +19,7 @@ const schema = z
       .regex(/^[\w-]+_[0-9a-zA-Z]+$/)
       .optional(),
     API_TOKEN_USE: z.enum(['id', 'access']).default('id'),
-    // Error reports (ADR 0064). Checked here so a mistyped one stops the server, not silently off.
+    // Error reports (ADR 0065). Checked here so a mistyped one stops the server, not silently off.
     NEXT_PUBLIC_SENTRY_DSN: z
       .string()
       .refine(reportingOrigin, 'NEXT_PUBLIC_SENTRY_DSN must be https://<key>@<host>/<number>')

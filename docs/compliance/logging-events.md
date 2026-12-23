@@ -90,7 +90,7 @@ Checked 2026-12-11 for the API, the worker and the web server.
 
 ## Error reports to Sentry
 
-*As of 2026-12-22 ([ADR 0064](../adr/0064-error-reports-with-sentry.md), Proposed). Off, and nothing sent, until a DSN is set.*
+*As of 2026-12-22 ([ADR 0065](../adr/0065-error-reports-with-sentry.md), Proposed). Off, and nothing sent, until a DSN is set.*
 
 Once on, the error behind each API and worker line at level 50 and above also goes to Sentry, as do errors thrown by the web server and in browsers. The rules above decide what our logs hold; reports leave our accounts, so theirs are stricter: no ids of people at all, no URLs, and an error's message only when it has one of a few known shapes. `packages/error-reporting/src/index.ts` is the list of what may be sent. Its tests read the bytes that would leave the process.
 

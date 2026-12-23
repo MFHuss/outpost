@@ -44,7 +44,7 @@ Personal information Outpost collects, why, and where it goes. The privacy notic
 | Audit log copy (action, who, what, time, listed metadata keys) | A copy outside the database ([ADR 0057](../../adr/0057-audit-log-copy-outside-the-database.md)) | Automatic | Confidential | CloudWatch Logs, in the worker log group; retention not decided (OQ-5) | AWS |
 | Payment details (M3) | Paying and paying out | The person | Card data: never held by Outpost | Stripe; Outpost keeps references and amounts | Stripe |
 | IP address, user agent, request logs | Security, abuse prevention, debugging | Automatic | Confidential | CloudWatch, WAF logs, Vercel logs | AWS, Vercel |
-| Error reports (only once Sentry is switched on; not in use as of 2026-12-22) | Finding faults ([ADR 0064](../../adr/0064-error-reports-with-sentry.md)) | Automatic | Internal: the report holds no personal data. The IP address and browser type of the connection that brings it are Confidential | Sentry, in the US or the EU; errors kept 30 days on its free plan, 90 on paid ones | Sentry |
+| Error reports (only once Sentry is switched on; not in use as of 2026-12-22) | Finding faults ([ADR 0065](../../adr/0065-error-reports-with-sentry.md)) | Automatic | Internal: the report holds no personal data. The IP address and browser type of the connection that brings it are Confidential | Sentry, in the US or the EU; errors kept 30 days on its free plan, 90 on paid ones | Sentry |
 | Waitlist entries (under 18) | Telling under-18s when they can join | The person | Confidential | RDS, with its own consent | None |
 
 ## Retention schedule

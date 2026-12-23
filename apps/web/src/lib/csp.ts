@@ -17,7 +17,7 @@ export interface CspSettings {
   mapStyleUrl?: string;
   /** Card forms load Stripe.js (set when NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is). */
   stripe?: boolean;
-  /** NEXT_PUBLIC_SENTRY_DSN. Error reports go to its own host and no other (ADR 0064). */
+  /** NEXT_PUBLIC_SENTRY_DSN. Error reports go to its own host and no other (ADR 0065). */
   errorReportingDsn?: string;
   /**
    * The mobile app's sign-out page only (E015): its button posts, Cognito redirects to the app's

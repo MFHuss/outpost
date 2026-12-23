@@ -30,7 +30,7 @@ export const COMPANIES: Company[] = [
   },
   {
     // Listed for the web's reports too, which bring a browser's address with them: set the web's
-    // DSN and this one together (ADR 0064).
+    // DSN and this one together (ADR 0065).
     name: 'Sentry',
     applies: (env) => deployed(env) && !!env.SENTRY_DSN,
     holds: () => t('dataExport.companies.sentry'),

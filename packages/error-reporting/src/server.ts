@@ -10,7 +10,7 @@ export interface ErrorReporter {
 }
 
 /**
- * Error reports from a Node process (ADR 0064), or undefined while no DSN is set. Sentry's plain
+ * Error reports from a Node process (ADR 0065), or undefined while no DSN is set. Sentry's plain
  * server client, not `@sentry/node` or `@sentry/nextjs`: those patch modules, add request data and
  * set up their own OpenTelemetry, which the API already has.
  */

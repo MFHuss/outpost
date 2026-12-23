@@ -1,4 +1,4 @@
-// Runs after `next build` (ADR 0064). With SENTRY_AUTH_TOKEN, SENTRY_ORG and SENTRY_PROJECT set it
+// Runs after `next build` (ADR 0065). With SENTRY_AUTH_TOKEN, SENTRY_ORG and SENTRY_PROJECT set it
 // uploads the browser source maps to Sentry. Then, always, it deletes every map from the files
 // the site serves: a map is our source, and /_next/static is public.
 import { execFileSync } from 'node:child_process';

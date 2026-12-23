@@ -1,5 +1,5 @@
 /**
- * Error reports from the browser (ADR 0064). Off, with nothing loaded and nothing sent, unless
+ * Error reports from the browser (ADR 0065). Off, with nothing loaded and nothing sent, unless
  * NEXT_PUBLIC_SENTRY_DSN is set at build time. The SDK is a separate file fetched after the
  * page has started, so a page's own script stays the size it was. What a report may hold is
  * decided in `@outpost/error-reporting`, not here.

@@ -1,4 +1,4 @@
-# ADR 0064: Error reports from the web, API and worker with Sentry
+# ADR 0065: Error reports from the web, API and worker with Sentry
 
 - **Status:** Proposed (Fahad has not chosen Sentry yet; nothing is sent until a DSN is set)
 - **Date:** 2026-12-22
