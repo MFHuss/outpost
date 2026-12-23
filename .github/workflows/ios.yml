@@ -29,6 +29,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 75
     env:
+      APP_ENV: local
       OUT: ${{ github.workspace }}/ios-results
       APP: ${{ github.workspace }}/ios-app/Outpost.app
       DATABASE_URL: postgresql://outpost:outpost@localhost:5432/outpost
@@ -48,6 +49,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: mkdir -p "$OUT" "$(dirname "$APP")"
+
+      # expo-dev-client opens its own launcher before the app and adds a floating button. It is
+      # for people developing, so it stays out of this build, as it does out of a store build.
+      - name: Leave the development launcher out
+        working-directory: apps/mobile
+        run: npm pkg set --json 'expo.autolinking.exclude=["expo-dev-client","expo-dev-launcher","expo-dev-menu","expo-dev-menu-interface"]'
 
       # The native app only changes with the native code and config. Expo's fingerprint covers
       # both, so a change to the screens alone reuses the last build and gets its JavaScript
@@ -122,7 +129,6 @@ jobs:
       - run: pnpm --filter @outpost/api db:seed --dev
       - name: Start the API and Metro
         env:
-          APP_ENV: local
           AUTH_MODE: local
           PORT: '3001'
           LOG_LEVEL: warn
