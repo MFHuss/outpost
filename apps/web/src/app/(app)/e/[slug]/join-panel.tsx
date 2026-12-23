@@ -14,6 +14,7 @@ import { t, tDynamic } from '@outpost/i18n';
 import { ActionForm } from '@/components/action-form';
 import { Button } from '@/components/button';
 import { buttonStyles } from '@/components/button-styles';
+import { fieldBox } from '@/components/field-styles';
 import { FormError } from '@/components/fields';
 import { useTearOff } from '@/components/spots-bar';
 import { useSwapFocus } from '@/components/swap-focus';
@@ -213,7 +214,7 @@ export function JoinPanel(props: JoinPanelProps) {
           <TextArea
             rows={3}
             placeholder={t('event.requestNotePlaceholder')}
-            className="w-full rounded-md border-2 border-border-strong bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
+            className={`${fieldBox} py-3`}
           />
           <FieldError className="text-sm text-danger" />
         </TextField>

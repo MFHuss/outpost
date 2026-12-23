@@ -49,6 +49,37 @@ test.describe('event page', () => {
     }
   });
 
+  test("the host's page: requests come first, and it passes axe at 320px and twice the text", async ({
+    page,
+  }) => {
+    const host = await A.person('Dana');
+    const ev = await A.event(host, {
+      title: `Supper club in Inglewood ${token()}`,
+      visibility: 'approval',
+    });
+    await A.join(await A.person('Bartholomew-Alexander Featherstonehaugh'), ev.id);
+    await signIn(page, host.email);
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto(`/e/${ev.slug}/manage`);
+    await expect(page.getByRole('button', { name: t('manage.approve') })).toBeVisible();
+    const headings = await page.getByRole('heading', { level: 2 }).allTextContents();
+    expect(headings.slice(0, 2)).toEqual([
+      `${t('manage.requests')} (1)`,
+      `${t('manage.going')} (0)`,
+    ]);
+    await page.getByRole('button', { name: t('manage.cancelEvent') }).click();
+    await expect(page.getByRole('button', { name: t('manage.cancelConfirm') })).toBeVisible();
+    await checkA11yLightDark(page, 'manage-320');
+    const sideways = () =>
+      page.evaluate(() => {
+        const el = document.documentElement;
+        return el.scrollWidth - el.clientWidth;
+      });
+    expect(await sideways()).toBe(0);
+    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+    expect(await sideways(), 'at twice the text size').toBe(0);
+  });
+
   test('on a phone, the bar leads to the join section and then steps aside', async ({
     page,
     me,

@@ -1894,7 +1894,7 @@
     "noFile": "There is no file to show.",
     "coverTitle": "Photos this person took down at this event",
     "coverIntro": "The person who filed this took these photos down themselves, straight away. Look at each one. Put it back only if the request was abuse; otherwise leave it down.",
-    "coverPlainAction": "The buttons at the bottom act only on this report's own photo, marked below, and close the report. Any other photo still to look at stays down, and nobody is asked to look at it again.",
+    "coverPlainAction": "The buttons at the bottom act only on this report's own photo, marked above, and close the report. Any other photo still to look at stays down, and nobody is asked to look at it again.",
     "coverRestoreOne": "Put it back restores one photo, not all of them.",
     "coverNoWarn": "Warn and suspend aren't offered on this report. They would act on the person who posted the photo, not on the person who asked for it to come down.",
     "ownPhoto": "This report's own photo",
