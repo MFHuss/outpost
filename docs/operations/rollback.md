@@ -16,17 +16,24 @@ Commands are for Windows PowerShell from `infra\envs\<env>`, with the quoting ru
 | A setting or a secret is wrong | [Configuration](#configuration) | Minutes | None |
 | An infrastructure change is wrong | [Infrastructure](#infrastructure) | Minutes to an hour | Depends on the resource |
 
-When in doubt, stop the damage before choosing: set `worker_desired_count = 0` to stop background work (payments captures, emails, deletions), or `payments = "created"` to stop taking payments, and deploy. Both are safe and both are undone by setting the value back.
+When in doubt, stop the damage before choosing. There are two switches, both set in `<env>.tfvars` and followed by a deploy, and both undone by setting the value back. Neither is free once people have paid, so read [Stopping payments or the worker](#stopping-payments-or-the-worker) first:
+
+- `worker_desired_count = 0` stops background work: payment captures and payouts, emails, deletions.
+- `payments = "created"` stops taking payments.
 
 ## Code
 
 **The normal way: revert on `main` and deploy.** A release is a commit, so the rollback is too, and it passes the same checks.
 
 ```powershell
-git revert <sha>
+git revert --no-commit <sha>
+git checkout HEAD -- apps/api/prisma
+git commit -m "Revert <sha>"
 git push origin HEAD:refs/heads/revert-<sha>
-gh pr create --fill
+gh pr create --fill --head revert-<sha>
 ```
+
+The second line keeps the database schema and the migrations as they are; it does nothing if the release had no migration. A migration that has run is never deleted ([Migrations](#migrations)), and `ci` fails when the schema file and the migrations disagree. If the old code does not compile against the kept schema, the release broke the expand-then-contract rule: fix forward instead. `--head` is needed because the branch was pushed under a different name from the local one.
 
 Merge when `ci` is green. Dev deploys by itself when `AUTO_DEPLOY_ENVIRONMENT` is `dev`; otherwise `gh workflow run deploy -f environment=<env>`.
 
@@ -40,7 +47,7 @@ terraform apply "-var-file=<env>.tfvars" "-var=image_tag=<previous sha>"
 ```
 
 - The previous SHA is the earlier `deploy-<env>-<sha>` git tag in staging and prod, or the image tag before the newest in ECR.
-- Your `<env>.tfvars` must match the `TFVARS` variable in GitHub, or the apply changes more than the image. Print it first: `gh variable get TFVARS --env <env>`.
+- Your `<env>.tfvars` must match the `TFVARS` secret in GitHub, or the apply changes more than the image. GitHub cannot show a secret, so the file is the only copy: read the plan before answering `yes`, and stop if it lists more than the task definitions and services.
 - ECR keeps the last 60 images, two per release, so about 30 releases back.
 - The next pipeline deploy puts the head of `main` back. Merge the revert before that, or turn automatic deploys off (`gh variable delete AUTO_DEPLOY_ENVIRONMENT`).
 
@@ -86,16 +93,40 @@ Steps:
 
 ## Configuration
 
-**A value in `TFVARS`** (counts, origins, feature switches such as `payments`, `places`, `db_auth`): set the old value, update the variable, deploy.
+**A value in `TFVARS`** (counts, origins, feature switches such as `payments`, `places`, `db_auth`): set the old value, update the secret, deploy.
 
 ```powershell
-Get-Content -Raw <env>.tfvars | gh variable set TFVARS --env <env>
+Get-Content -Raw <env>.tfvars | gh secret set TFVARS --env <env>
 gh workflow run deploy -f environment=<env>
 ```
 
-GitHub keeps no history of a variable. Keep `<env>.tfvars` somewhere with history that is not this public repository.
+GitHub keeps no history of a secret and cannot show its value. Keep `<env>.tfvars` somewhere with history that is not this public repository.
 
-**A three-step secret switch** (`payments`, `places`, `visitor_address_secret`): go back one step, to `created`. Never to `off`: that deletes the secret, and outside dev its recovery window blocks creating it again for up to 30 days.
+**A three-step secret switch** (`payments`, `stripe_connect_webhook`, `places`, `visitor_address_secret`): go back one step, to `created`. Never to `off`: that deletes the secret, and its name stays taken for the recovery window (7 days in dev, 30 in staging and prod), so creating it again fails until then ([envs/dev](../../infra/envs/dev/README.md)). For `payments`, read the next part first.
+
+### Stopping payments or the worker
+
+Both switches stop new harm at once. Both leave work behind when people have already paid, so use them for minutes or hours, not days, and clean up after.
+
+**`payments = "created"`** sets `PAYMENTS_PROVIDER=none` on the API and the worker.
+
+- New paid sign-ups are refused. Free events carry on.
+- The webhook address answers 404. Stripe retries a failed delivery for up to three days in live mode (UNVERIFIED), so a short stop loses nothing; a longer one does.
+- Payment jobs that come due and need Stripe (holds, captures, refunds, payouts) fail in the worker, and after 5 tries each lands in `outpost-<env>-payments-dlq.fifo`, which raises the dead-letter alarm. They are not lost: the dead-letter queue keeps them for 14 days.
+
+After setting it back to `stripe` and deploying:
+
+1. Put the dead-lettered jobs back: [dlq-redrive runbook](../compliance/runbooks/dlq-redrive.md), step 3.
+2. In the Stripe dashboard, open the webhook endpoint and resend the deliveries that failed while it was off.
+3. Check the next morning that the nightly reconciliation raised neither `reconciliation-mismatch` nor `reconciliation-failed` ([payments-alarms.md](payments-alarms.md)). To check sooner, run the window again as described there.
+
+**`worker_desired_count = 0`** stops every background job, not only payments.
+
+- Timed jobs and outgoing messages stay in the database, because the worker is also what hands them to the queues; they run when it returns. A message already in a queue waits there for up to 4 days, then SQS drops it. Nothing is dead-lettered, so no alarm says a message waited too long.
+- A capture that waits is a card hold that stays open. A hold that is not captured in time is released by the card network (about 7 days, UNVERIFIED), and the money can then no longer be collected.
+- Emails, deletions and photo checks wait as well.
+
+After setting it back: watch the queue depths fall to zero, then do step 3 above.
 
 **A secret's value.** Secrets Manager keeps the previous version. Put it back, then restart the tasks, which read secrets only when they start:
 

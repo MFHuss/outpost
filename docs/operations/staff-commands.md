@@ -29,6 +29,8 @@ worker_task="$(terraform -chdir=infra/envs/dev output -json worker_task)"
 
 `MSYS_NO_PATHCONV=1` stops Git Bash rewriting values that start with `/` (the log group name) into Windows paths. For staging or prod, change the profile and the folder.
 
+**Which task to run on.** Use `$worker_task` for all three commands. Each signs in to the database the way the worker does: with the master password while `db_auth` is `"master"`, and as the app's own database role with an IAM token once it is `"iam"` ([ADR 0022](../adr/0022-app-database-role-with-iam-auth.md)). `$migrate_task` also works for `grant-role` and `trust-host`, but it always signs in as the master user, which can change anything, so keep it for the one case where the worker's task definition will not start.
+
 **Name people by `@username`, not by email address.** The command line of a one-off task is kept in the ECS task record and in CloudTrail. A username is public in the app; an email address is not. The commands themselves never print the address.
 
 ## How to tell a run worked
@@ -36,17 +38,19 @@ worker_task="$(terraform -chdir=infra/envs/dev output -json worker_task)"
 The script prints `Task <id> finished with exit code 0.` and the CloudWatch log group and stream. The command's own line is in that log. To see it in the terminal, put `PRINT_TASK_LOGS=true` in front of the command (fine on a laptop; the script's warning is about public Actions logs). Or read it afterwards:
 
 ```bash
-aws logs tail /ecs/outpost-dev-migrate --since 10m
+aws logs tail /ecs/outpost-dev-worker --since 10m
 ```
 
-Exit code 1 means the command refused, and the log says why. Exit code 2 means the arguments were wrong, and nothing was changed.
+(`/ecs/outpost-dev-migrate` for a run on `$migrate_task`.)
+
+Exit code 1 means nothing was done, for one of two reasons. The command refused: the log has one line saying why (no such account, for example). Or it failed: the line starts with `Failed:` and names the error, such as the database not answering. Exit code 2 means the arguments were wrong, and nothing was changed.
 
 ## Make the first admin
 
 The person must have signed up and finished onboarding first ([first-deploy.md, step 14](first-deploy.md#14-sign-up-then-make-yourself-an-admin)).
 
 ```bash
-PRINT_TASK_LOGS=true scripts/deploy/run-one-off-task.sh "$migrate_task" -- node dist/cli/grant-role.js @yourusername admin
+PRINT_TASK_LOGS=true scripts/deploy/run-one-off-task.sh "$worker_task" -- node dist/cli/grant-role.js @yourusername admin
 ```
 
 - **Worked when:** the log shows `Granted admin to user <id>` and the security event `role.granted`. Open `/admin` on the web app; roles are read from the database on every request, so no new sign-in is needed.
@@ -60,7 +64,7 @@ PRINT_TASK_LOGS=true scripts/deploy/run-one-off-task.sh "$migrate_task" -- node 
 The host needs an active payout account first.
 
 ```bash
-PRINT_TASK_LOGS=true scripts/deploy/run-one-off-task.sh "$migrate_task" -- node dist/cli/trust-host.js @hostusername
+PRINT_TASK_LOGS=true scripts/deploy/run-one-off-task.sh "$worker_task" -- node dist/cli/trust-host.js @hostusername
 ```
 
 - **Undo:** add `--revoke`.
@@ -69,20 +73,15 @@ PRINT_TASK_LOGS=true scripts/deploy/run-one-off-task.sh "$migrate_task" -- node 
 
 Read the command's own header in [`apps/api/src/cli/settle-refund.ts`](../../apps/api/src/cli/settle-refund.ts) and the alarm's runbook in [payments-alarms.md](payments-alarms.md) before using it. The refund id is in the log line that raised the alarm. Always run `--check-only` first, pay by hand only when it says to, then record it.
 
-This command sometimes asks the payment provider about the refund, which needs the worker's whole configuration and the Stripe secrets. The migrate task has only the database settings, so use the worker's task definition:
+For a refund that is still `pending`, the command asks the payment provider first, which needs the worker's whole configuration and the Stripe secrets. The migrate task has only the database settings, so always use the worker's task definition. It works in both database sign-in modes:
 
 ```bash
 PRINT_TASK_LOGS=true scripts/deploy/run-one-off-task.sh "$worker_task" -- node dist/cli/settle-refund.js <refund id> --check-only
 PRINT_TASK_LOGS=true scripts/deploy/run-one-off-task.sh "$worker_task" -- node dist/cli/settle-refund.js <refund id> --paid-by outpost --reason "e-transfer sent 2026-12-22"
 ```
 
-Keep names and bank details out of `--reason`: it is stored. The log for these runs is `/ecs/outpost-dev-worker`.
-
-**Known gap (found 2026-12-22, not fixed).** The command builds its database address from `DB_USER` and `DB_PASSWORD`. Once the environment uses `db_auth = "iam"` the worker's task has no password, so the command stops with `Set DATABASE_URL, or DB_HOST, DB_NAME, DB_USER and DB_PASSWORD`. Until the command learns the IAM sign-in the worker itself uses:
-
-- a refund whose status is `failed` or was returned needs only the database: run it on `$migrate_task` instead;
-- a refund that is still `pending` (given up on after an outage) cannot be settled on an environment with `db_auth = "iam"`. Leave it, and fix the command first.
+Keep names and bank details out of `--reason`: it is stored.
 
 ## What these commands can reach
 
-The migrate task signs in to the database as the master user, so a command run on it can change anything. Run only the three commands above, exactly as written, and prefer a second person watching when it is prod. Each run is recorded by CloudTrail (`RunTask`, with the command line) and each change by the app's audit log.
+On the worker's task a command can do what the worker can: read and write the app's tables, and read the secrets the worker reads. While `db_auth` is `"master"`, and on the migrate task always, it signs in as the master user and can change anything in the database. Run only the three commands above, exactly as written, and prefer a second person watching when it is prod. Each run is recorded by CloudTrail (`RunTask`, with the command line) and each change by the app's audit log.

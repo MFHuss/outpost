@@ -35,7 +35,7 @@ The READMEs under `infra/bootstrap` and `infra/envs` show the same PowerShell co
 Known limits at the end of stage A, so they are not mistaken for faults:
 
 - **No email from the app and no background work.** The worker stays at 0 until SES has a verified sender (step 15).
-- **Sign-in asks for a password,** not an email code, until step 16. The verification code at sign-up comes from Cognito's own sender, `no-reply@verificationemail.com`, which has a low daily limit (number UNVERIFIED).
+- **Sign-in asks for a password,** not an email code, until step 16. The verification code at sign-up comes from Cognito's own sender, `no-reply@verificationemail.com`, which stops at 50 emails a day for the whole account (step 14).
 - **The API is plain http** until step 18. The web server on Vercel talks to it across the internet, so use only test accounts until then.
 - **A host finds no venue** until step 20. The web form's "my own address" option still works.
 - **Paid events are off** until step 21.
@@ -218,7 +218,13 @@ The API and Cognito need the web app's public address before they are created, s
 ### 9. Create the dev environment (nothing running yet)
 
 - **Who:** owner.
-- **Do:**
+- **Do:** first check that Calgary offers the database this creates. It costs nothing and saves a failed apply:
+
+  ```powershell
+  aws rds describe-orderable-db-instance-options --engine postgres --db-instance-class db.t4g.micro --region ca-west-1 --query "OrderableDBInstanceOptions[].EngineVersion" --output text
+  ```
+
+  It must print version numbers that include a `17.` one. If it prints nothing, the class is not offered there: choose one that is (run the command without `--db-instance-class` and with `--query "OrderableDBInstanceOptions[?starts_with(EngineVersion,'17')].DBInstanceClass"`), and change the default of `db_instance_class` in `infra/modules/environment/variables.tf` in a pull request before going on.
 
   ```powershell
   cd ..\envs\dev
@@ -231,7 +237,8 @@ The API and Cognito need the web app's public address before they are created, s
   - replace `dev.example.com` with the host from step 8 in `app_url`, `cors_origins`, `cognito_callback_urls` and `cognito_logout_urls` (keep the `localhost` and `outpost://` entries);
   - set `cognito_domain_prefix` to something unique in the Region, for example `outpost-dev-` and four random letters;
   - set `alert_email`;
-  - leave `api_desired_count = 0`, `worker_desired_count = 0`, `db_auth = "master"`, `payments = "off"`, `places = "off"` and the `email_from` placeholder as they are.
+  - leave `api_desired_count = 0`, `worker_desired_count = 0`, `db_auth = "master"`, `payments = "off"`, `stripe_connect_webhook = "off"`, `places = "off"` and the `email_from` placeholder as they are;
+  - keep every setting on one line, lists included. Step 10 explains why.
 
   ```powershell
   terraform init "-backend-config=backend.hcl"
@@ -259,18 +266,36 @@ The API and Cognito need the web app's public address before they are created, s
 
 ### 10. Give the pipeline the same settings
 
-The pipeline plans with the GitHub variable `TFVARS`, not your file. If they differ, the next deploy undoes your apply.
+The pipeline plans with the GitHub secret `TFVARS`, not your file. If they differ, the next deploy undoes your apply.
+
+It is a secret, not a variable, because this repository is public and so are its deploy logs. Actions prints a variable in the log of every deploy, and the file holds `alert_email`, `ops_email`, `email_from` and the account id. A secret is shown as `***`. The deploy refuses to run if it finds a `TFVARS` variable.
 
 - **Who:** owner, same folder.
 - **Do:**
 
   ```powershell
-  Get-Content -Raw dev.tfvars | gh variable set TFVARS --env dev
+  Get-Content -Raw dev.tfvars | gh secret set TFVARS --env dev
   ```
 
-  From now on change `dev.tfvars`, run that line again, then deploy. `TFVARS` is not masked: never put a secret in it.
-- **Worked when:** `gh variable get TFVARS --env dev` prints the file.
-- **Undo:** `gh variable delete TFVARS --env dev`.
+  From now on change `dev.tfvars`, run that line again, then deploy.
+- **Worked when:** `gh secret list --env dev` shows `TFVARS` with the time you set it. GitHub cannot show a secret's value, so `dev.tfvars` on your PC is the only copy: back it up somewhere private. The real check is step 11, where the plan step should list no change you did not expect.
+- **Three things to know:**
+  - **One setting per line.** The runner hides each line of the secret wherever that exact line appears in a log (read in the runner's source on 2026-12-22). A line that is only `]` or `}` would turn every such character in the log into `***`. Write lists as `cors_origins = ["https://a", "https://b"]`.
+  - **Hiding a line does not hide a value on its own.** An address printed by itself would still show. The workflow is written so that it never is: plan and apply output go nowhere, only the action and address of each changed resource are printed, and Terraform treats the three email settings as sensitive.
+  - **Passwords and API keys still do not go in this file.** They go in Secrets Manager (steps 20 and 21).
+- **Undo:** `gh secret delete TFVARS --env dev`.
+
+**Any later apply from your PC needs the image tag.** After step 11 the services run a real image. The default `image_tag` is the placeholder `not-built-yet`, so a plain `terraform apply "-var-file=dev.tfvars"` would point the running services at an image that does not exist. The circuit breaker should keep the old tasks running, but the release stays broken until the next deploy repairs it. Whenever this page or [rollback.md](rollback.md) says to apply by hand, pass the tag that is running:
+
+```powershell
+$td = aws ecs describe-services --cluster (terraform output -raw cluster_name) --services (terraform output -raw api_service_name) --query "services[0].taskDefinition" --output text
+$image = aws ecs describe-task-definition --task-definition $td --query "taskDefinition.containerDefinitions[0].image" --output text
+$sha = $image.Split(":")[-1]
+terraform plan "-var-file=dev.tfvars" "-var=image_tag=$sha"
+terraform apply "-var-file=dev.tfvars" "-var=image_tag=$sha"
+```
+
+`$sha` must be 40 letters and digits; stop if it is `not-built-yet` or empty.
 
 ### 11. First pipeline run: image, migrations, seed
 
@@ -297,7 +322,7 @@ The pipeline plans with the GitHub variable `TFVARS`, not your file. If they dif
 - **Do:** in `dev.tfvars` set `api_desired_count = 1`. Leave the worker at 0. Then:
 
   ```powershell
-  Get-Content -Raw dev.tfvars | gh variable set TFVARS --env dev
+  Get-Content -Raw dev.tfvars | gh secret set TFVARS --env dev
   gh workflow run deploy -f environment=dev
   gh run watch
   ```
@@ -357,7 +382,7 @@ The pipeline plans with the GitHub variable `TFVARS`, not your file. If they dif
 - **If it fails:**
   - `redirect_mismatch` on Cognito's page: `cognito_callback_urls` does not contain `https://<host>/auth/callback` exactly. Fix `dev.tfvars`, step 10's line, deploy.
   - Cognito shows an error page with no form: the client has no branding style, or managed login is not offered in the Region ([modules/cognito](../../infra/modules/cognito/README.md#sign-in-pages-managed-login)).
-  - No code arrives: Cognito's own sender has a small daily limit. Check spam, wait, or go to step 16.
+  - No code arrives: until step 16, Cognito sends from its own address and stops at 50 emails a day for the whole account, a limit that cannot be raised and resets at 09:00 UTC ([Cognito quotas](https://docs.aws.amazon.com/cognito/latest/developerguide/quotas.html), read 2026-12-22). That is enough for you alone and not for testers. Check spam, wait, or go to step 16.
   - The app returns to the landing page signed out: read the API log (step 12) for a refused token.
 - **Then:** grant yourself the admin role with [staff-commands.md](staff-commands.md), and open `https://<host>/admin`.
 - **Undo:** delete the account in the app's settings (needs the worker to finish, step 15), or `aws cognito-idp admin-delete-user`.
@@ -386,7 +411,7 @@ Read [modules/cognito, "Email, and which SES Region"](../../infra/modules/cognit
   2. On that identity, Authorization, add the sending authorization policy from [the AWS page](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-email.html) that lets `cognito-idp.ca-west-1.amazonaws.com` send, with `aws:SourceAccount` set to the dev account id and `aws:SourceArn` to the pool's ARN.
   3. Uncomment `cognito_ses_email` in `dev.tfvars` with the `ca-central-1` identity ARN, then step 10's line and a deploy.
 - **Worked when:** `terraform output cognito_email_otp_enabled` is `true`, and signing in with a new address offers a code by email, which arrives from your sender.
-- **If it fails:** an apply error about the email identity or `SourceArn` means the policy in 2 is missing or names the wrong pool. A plan warning from `check "ses_identity_region"` means the ARN is in the wrong Region. Cognito creates a service-linked role the first time; the pipeline role is allowed to (`email.cognito-idp.amazonaws.com` in `infra/modules/github-oidc/apply-policy.tf`), and if AWS still refuses, apply once by hand from `infra\envs\dev`.
+- **If it fails:** an apply error about the email identity or `SourceArn` means the policy in 2 is missing or names the wrong pool. A plan warning from `check "ses_identity_region"` means the ARN is in the wrong Region. Cognito creates a service-linked role the first time; the pipeline role is allowed to (`email.cognito-idp.amazonaws.com` in `infra/modules/github-oidc/apply-policy.tf`), and if AWS still refuses, apply once by hand from `infra\envs\dev` with the image tag that is running ([step 10](#10-give-the-pipeline-the-same-settings), "Any later apply from your PC needs the image tag").
 - **Undo:** comment `cognito_ses_email` out again and deploy. Sign-in returns to passwords.
 
 ### 17. Leave the SES sandbox
@@ -421,16 +446,19 @@ The RDS master password rotates on its own (every 7 days, UNVERIFIED) and a runn
 - **Do:** set `db_auth = "iam"` in `dev.tfvars`, then step 10's line and a deploy.
 - **Worked when:** the deploy is green, `/health/ready` is 200, and it is still 200 twenty minutes later (IAM tokens last 15 minutes, so this shows new connections get new tokens).
 - **If it fails:** the task exits at start-up and the circuit breaker keeps the old release. Go back to `"master"` and deploy. Until this step is done, a deploy (which restarts the tasks) is the cure for sudden database sign-in failures on dev.
-- **Known gap:** `admin:settle-refund` does not work on the worker's task once this is on ([staff-commands.md](staff-commands.md#settle-a-refund-by-hand)).
+- **After this:** the [staff commands](staff-commands.md), run on the worker's task, sign in with the app's own role as well, so they no longer use the master user.
 - **Undo:** `db_auth = "master"` and deploy.
 
 ### 20. Venue search
 
 - **Who:** owner (Google Cloud console), then pipeline.
-- **Do:** create a Google Maps Platform key restricted to the Places API (menu names UNVERIFIED). Set `places = "created"`, step 10's line, deploy. Put the key in:
+- **Do:** create a Google Maps Platform key restricted to the Places API (menu names UNVERIFIED). Set `places = "created"`, step 10's line, deploy. Then put the key in.
+
+  **A secret typed on a command line stays in the PowerShell history file.** The way that leaves no trace is the Secrets Manager console: open `outpost/dev/app/google-maps-api-key`, Retrieve secret value, Set secret value, paste as plaintext. If you use the command instead, clear the history straight after:
 
   ```powershell
   aws secretsmanager put-secret-value --secret-id outpost/dev/app/google-maps-api-key --secret-string "<key>"
+  Remove-Item (Get-PSReadLineOption).HistorySavePath
   ```
 
   Set `places = "google"`, step 10's line, deploy.
@@ -448,15 +476,23 @@ The RDS master password rotates on its own (every 7 days, UNVERIFIED) and a runn
   aws secretsmanager put-secret-value --secret-id outpost/dev/app/stripe-webhook-secret --secret-string "<whsec_...>"
   ```
 
-  then `payments = "stripe"` and a deploy; then `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` in Vercel and one more deploy. Typing a secret on the command line leaves it in the PowerShell history; clear it (`Remove-Item (Get-PSReadLineOption).HistorySavePath`) or paste the values in the Secrets Manager console instead.
+  then `payments = "stripe"` and a deploy; then `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` in Vercel and one more deploy. The warning in step 20 applies: paste the values in the Secrets Manager console, or clear the history after the commands.
 - **Worked when:** a host can put a price on an event, a guest can pay with a Stripe test card, and the webhook's page in Stripe shows 200 responses.
-- **Not covered here:** events about connected accounts need a second webhook secret, and disputes need an alarm. Both are separate changes; until they land, a host who finishes payout set-up must press "Check again".
-- **Undo:** `payments = "created"` and a deploy. Paid events switch off; nothing is deleted.
+- **Optional, after that: payout accounts.** Stripe sends events about hosts' payout accounts only to a second endpoint, with its own signing secret ([payments.md](../architecture/payments.md)). Without it everything works, but a host who finishes payout set-up must press "Check again". To add it: `stripe_connect_webhook = "created"` and a deploy; register a second endpoint at the same address with "Events from" set to connected accounts; put its `whsec_` value in `outpost/dev/app/stripe-connect-webhook-secret`; then `stripe_connect_webhook = "on"` and a deploy. It needs `payments = "stripe"`.
+- **Not covered here:** disputes need an alarm, which is a separate change.
+- **Undo:** `payments = "created"` (and `stripe_connect_webhook = "created"` if it was on) and a deploy. Paid events switch off and no secret is deleted. Do this freely while only test payments exist. Once anyone has a payment in flight it has side effects: read [Stopping payments or the worker](rollback.md#stopping-payments-or-the-worker) first.
 
 ### 22. Photos
 
 - **Who:** owner decision, then pipeline.
 - **Do:** nothing on day one. Photo checks need Rekognition's `DetectModerationLabels`, which no Canadian Region offers ([endpoints](https://docs.aws.amazon.com/general/latest/gr/rekognition.html), read 2026-12-22). A separate change adds a setting for the Region the check runs in. Using it sends each uploaded image to a Region outside Canada for the check, which is the owner's decision to make ([open questions](../open-questions.md)).
+- **Before the first real photo, whichever Region checks it:** turn on an AI services opt-out policy for the organization. Without one, AWS may keep and use content sent to its AI services, Rekognition included, to improve them. In the **management** account: AWS Organizations, Policies, AI services opt-out policies, Enable, then "Opt out from all services" ([AWS page](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_ai-opt-out_all.html), read 2026-12-22). That attaches this policy to the root, so it covers every account:
+
+  ```json
+  { "services": { "default": { "opt_out_policy": { "@@assign": "optOut" } } } }
+  ```
+
+  Worked when `aws organizations describe-effective-policy --policy-type AISERVICES_OPT_OUT_POLICY`, run in the dev account, shows `optOut` for `default`. Your own test photos before this are no harm; anyone else's are.
 - **Worked when:** after that change is deployed, an uploaded profile photo appears within a minute.
 - **Until then:** uploads stay "checking", the worker retries, and the media dead-letter alarm fires. That alarm is expected on dev for this reason only.
 
@@ -480,6 +516,8 @@ Also do now: a monthly budget alarm in the Billing console (not in Terraform), a
 
 The table is in [infra/README.md](../../infra/README.md#monthly-cost-per-environment-rough-unverified). With both counts at 0 the load balancer, the database and the public addresses still cost money. To stop paying, destroy the environment (step 9, Undo); bootstrap can stay.
 
+Sign-in is not free for ever. The hosted sign-in pages (managed login) and email codes need Cognito's **Essentials** plan, which the pool uses. It costs nothing for the first 10,000 people who sign in during a month, then US$0.015 for each one above that ([Cognito pricing](https://aws.amazon.com/cognito/pricing/), read 2026-12-22). The cheaper Lite plan has neither feature, so it is not a way to save money here.
+
 ## Taking dev down and bringing it back
 
 `terraform destroy "-var-file=dev.tfvars"` in `infra\envs\dev` removes everything in the environment. Before creating it again, know that:
@@ -487,6 +525,7 @@ The table is in [infra/README.md](../../infra/README.md#monthly-cost-per-environ
 - the database and its contents are gone (no final snapshot in dev);
 - the Cognito pool is gone, so every account is gone, and the domain prefix may not be free again at once (UNVERIFIED): choose a new one if the apply says it is taken;
 - data encrypted with the old field key cannot be read by a new key, which only matters if a database snapshot is restored into the new environment;
-- the Vercel variables that came from Terraform outputs (step 13) all change.
+- the Vercel variables that came from Terraform outputs (step 13) all change;
+- the app secrets (Stripe, Places) are deleted, and each name stays taken for 7 days. Creating the environment again inside that time fails on them with "already scheduled for deletion". Either set those switches to `off` for the first apply and wait, or delete each one for good first: `aws secretsmanager delete-secret --secret-id <name> --force-delete-without-recovery` ([envs/dev](../../infra/envs/dev/README.md)).
 
 Then repeat steps 9 to 14.
