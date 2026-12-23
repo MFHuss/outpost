@@ -90,7 +90,7 @@ describe('joinFromHome, "I\'m in too"', () => {
     get.mockResolvedValue({ data: event, response: { status: event ? 200 : 404 } });
     return joinFromHome({ eventId: 'e1', slug: 'after-work-frisbee' });
   };
-  const PLAN = 'redirect /e/after-work-frisbee?join=no#join';
+  const PLAN = 'redirect /e/after-work-frisbee?join=no';
   const JOINED = 'redirect /e/after-work-frisbee/in';
 
   it('joins and goes to the page after joining', async () => {

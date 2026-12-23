@@ -77,7 +77,7 @@ export async function joinFromHome(ids: { eventId: string; slug: string }): Prom
     // The redirects of joinEvent. Anything else has no known answer: the event page reads it.
     unstable_rethrow(e);
   }
-  redirect(refused ? `${plan}?join=no#join` : joinedPath(ids.slug));
+  redirect(refused ? `${plan}?join=no` : joinedPath(ids.slug));
 }
 
 /**

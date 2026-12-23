@@ -197,7 +197,7 @@ test.describe("I'm in too, on Home", () => {
     const why = page.getByText(t('errors.api.event_full'));
     await expect(why).toBeFocused();
     await expect(why).toBeInViewport();
-    await expect(page).toHaveURL(new RegExp(`/e/${plan.slug}#join$`));
+    await expect(page).toHaveURL(new RegExp(`/e/${plan.slug}$`));
     await checkA11yLightDark(page, 'home-join-refused');
     await page.reload();
     await expect(page.getByRole('button', { name: t('event.fullFree') })).toBeVisible();
