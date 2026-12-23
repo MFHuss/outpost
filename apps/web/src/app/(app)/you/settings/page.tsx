@@ -174,7 +174,7 @@ export default async function SettingsPage() {
         </form>
         <div
           id="delete-account"
-          className="flex scroll-mt-20 flex-col gap-2 border-t border-border pt-4"
+          className="flex flex-col gap-2 border-t border-border pt-4"
         >
           <DeleteAccount username={me.profile.username} />
         </div>
