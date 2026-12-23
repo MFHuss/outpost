@@ -61,6 +61,19 @@ export interface CountLine {
   tone: 'signal' | 'good' | 'plain';
 }
 
+/** Where a paid plan stands with go/no-go. Null for a free one, and once people can't join. */
+export function decisionLine(event: EventDetail, now: Date): CountLine | null {
+  const { spots, price } = event;
+  if (!price || !isJoinableNow(event, now)) return null;
+  if (event.status === 'confirmed') return { text: t('event.happening'), tone: 'good' };
+  const when = deadline(price.goNoGoAt, event.timezone, now);
+  if (!when) return null;
+  const needed = Math.max(spots.min - spots.taken, 0);
+  return needed > 0
+    ? { text: t('eventPage.needs', { count: needed, when }), tone: 'signal' }
+    : { text: t('planCard.enoughIn', { when }), tone: 'plain' };
+}
+
 /** The lines under "6 of 11 in". None once people can no longer join. */
 export function countLines(event: EventDetail, mine: MyPayment | null, now: Date): CountLine[] {
   if (!isJoinableNow(event, now)) return [];
@@ -77,16 +90,8 @@ export function countLines(event: EventDetail, mine: MyPayment | null, now: Date
     return [{ text: t('event.spotsLeft', { count: spots.open }), tone: 'plain' }];
   }
 
-  const when = deadline(price.goNoGoAt, event.timezone, now);
-  if (event.status === 'confirmed') {
-    lines.push({ text: t('event.happening'), tone: 'good' });
-  } else if (when) {
-    lines.push(
-      needed > 0
-        ? { text: t('eventPage.needs', { count: needed, when }), tone: 'signal' }
-        : { text: t('planCard.enoughIn', { when }), tone: 'plain' },
-    );
-  }
+  const decision = decisionLine(event, now);
+  if (decision) lines.push(decision);
   if (spots.open <= 0) {
     // Only someone with no place yet is told about the waitlist.
     const canWait =

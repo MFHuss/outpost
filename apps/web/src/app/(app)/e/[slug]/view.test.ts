@@ -3,6 +3,7 @@ import { t } from '@outpost/i18n';
 import {
   commitBarText,
   countLines,
+  decisionLine,
   leavingLine,
   priceText,
   promisesNoCharge,
@@ -59,6 +60,21 @@ const member = (m?: Partial<MyPayment>): Viewer => ({ kind: 'member', mine: m ? 
 const keys = (e: EventDetail, v: Viewer = visitor) => timelineSteps(e, v, NOW).map((s) => s.key);
 const texts = (e: EventDetail, m: MyPayment | null = null) =>
   countLines(e, m, NOW).map((l) => l.text);
+
+describe('the go/no-go line, which the manage page shows too', () => {
+  it('says how many are missing, then that enough are in, then that it is on', () => {
+    expect(decisionLine(paid(), NOW)?.text).toBe(`Needs 2 more by ${DECIDED}`);
+    expect(decisionLine(paid({ spots: { taken: 8 } }), NOW)?.text).toBe(
+      `Enough people are in. It's decided ${DECIDED}`,
+    );
+    expect(decisionLine(paid({ status: 'confirmed' }), NOW)?.text).toBe("It's happening");
+  });
+
+  it('says nothing for a free plan, or one that is called off', () => {
+    expect(decisionLine(free(), NOW)).toBeNull();
+    expect(decisionLine(paid({ status: 'cancelled_by_host' }), NOW)).toBeNull();
+  });
+});
 
 describe('what happens, in order', () => {
   it('has the money and the day for a paid plan still open', () => {

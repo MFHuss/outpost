@@ -1,8 +1,29 @@
 import { readFileSync } from 'node:fs';
 import { resources, t } from '@outpost/i18n';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CHECKABLE_NOTICES, PAYMENT_NOTICES } from '../outbox/messages.js';
-import { COPY } from './notices.js';
+import { COPY, noticeTime } from './notices.js';
+
+// The email said an hour earlier than the page on a runtime with old time zone data (ADR 0035).
+describe('the time in a payment notice', () => {
+  const at = new Date('2026-12-24T11:50:00Z');
+
+  it('is Calgary time, UTC-6 all year', () => {
+    expect(noticeTime(at, 'America/Edmonton')).toMatch(/^Thu,? 5:50 a\.m\.$/);
+  });
+
+  it("does not ask the runtime for Calgary's rule", () => {
+    const asked: (string | undefined)[] = [];
+    const real = Intl.DateTimeFormat;
+    const spy = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (locale, options) {
+      asked.push(options?.timeZone);
+      return new real(locale, options);
+    } as typeof Intl.DateTimeFormat);
+    noticeTime(at, 'America/Edmonton');
+    spy.mockRestore();
+    expect(asked).toEqual(['UTC']);
+  });
+});
 
 // Review of #88, round 3: a guest notice that says nobody was charged must have a
 // "still checking" wording, used while one of their payments is being checked.

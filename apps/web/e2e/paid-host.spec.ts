@@ -53,6 +53,8 @@ test.describe('paid events, host side', () => {
     // The event is over for the host too: no cancel screen, no edit.
     await expect(hostPage.getByText(t('manage.cancelTitle', { title }))).toHaveCount(0);
     await expect(hostPage.getByRole('link', { name: t('event.edit') })).toHaveCount(0);
+    await hostPage.goto(`/e/${slug}/manage`);
+    await expect(hostPage.getByText(t('event.cancelled'))).toBeVisible();
 
     // The guest: called off, nothing to join, and no money line that isn't true.
     await page.goto(`/e/${slug}`);
@@ -65,6 +67,25 @@ test.describe('paid events, host side', () => {
     await expect(page.getByRole('button', { name: t('event.leave') })).toHaveCount(0);
     await expect(page.getByText(tRe('pay.refundPending', 'amount'))).toHaveCount(0);
     await checkA11yLightDark(page, 'event-cancelled-paid');
+  });
+
+  test('the manage page says how many are missing, then that it is full, with no waitlist to join', async ({
+    me,
+    pageFor,
+  }) => {
+    const host = await A.host('Dana');
+    const ev = await A.event(host, { priceCents: 1500, minSpots: 2, maxSpots: 2 });
+    await A.join(me, ev.id, await A.addCard(me));
+    const hostPage = await pageFor(host);
+    await hostPage.goto(`/e/${ev.slug}/manage`);
+    await expect(hostPage.getByText(/^Needs 1 more by /)).toBeVisible();
+
+    const other = await A.person('Noor');
+    await A.join(other, ev.id, await A.addCard(other));
+    await hostPage.reload();
+    await expect(hostPage.getByText(t('event.fullFree'), { exact: true })).toBeVisible();
+    await expect(hostPage.getByText(t('event.full'))).toHaveCount(0);
+    await expect(hostPage.getByText(/^Needs /)).toHaveCount(0);
   });
 
   test('a new host detours to set up payouts and comes back to the event they typed @phone', async ({
