@@ -71,6 +71,18 @@ describe('session cleared listeners', () => {
     expect(currentSession()).toBeNull();
   });
 
+  it('says the account is gone once, though several requests hear it', async () => {
+    await saveSession({ idToken: jwt(3600), refreshToken: 'r', localEmail: null });
+    const told: boolean[] = [];
+    const off = onSessionCleared((end) => void told.push(end.accountDeleted));
+    await Promise.all([
+      clearSession({ accountDeleted: true }),
+      clearSession({ accountDeleted: true }),
+    ]);
+    off();
+    expect(told).toEqual([true, false]);
+  });
+
   it('runs when a refresh fails and the token has expired (not only on sign-out)', async () => {
     await saveSession({ idToken: jwt(-60), refreshToken: 'r', localEmail: null });
     const cleared = vi.fn();
