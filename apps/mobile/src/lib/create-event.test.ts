@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  changed,
   dateForPicker,
   dateFromPicker,
   emptyDraft,
   feeCents,
   foldsWith,
+  hostsNoMore,
+  inWords,
   foldValues,
   goNoGoHours,
   paymentsKnown,
@@ -262,8 +265,28 @@ describe('the folded parts', () => {
       more: ['Nothing added yet'],
       how: ['Nothing added yet'],
       spots: ['At least 4, room for 12', 'Free'],
-      who: ['Anyone', 'Everyone sees the exact place'],
+      who: ['Anyone', 'Everyone sees the exact place', 'Guests can invite friends'],
     });
+  });
+
+  it('say everything a paid plan is sent with, the hours as they are sent', () => {
+    const paid = { ...three, price: '10', refundPolicy: 'none' as const, goNoGoHoursBefore: '1' };
+    const values = foldValues(paid, {
+      ...nothing,
+      payments: { serviceFeeBps: 1000, payoutsReady: true },
+    });
+    expect(values.spots.slice(2)).toEqual([
+      "No refunds once it's confirmed",
+      'Go or no-go 2 hours before the start',
+    ]);
+  });
+
+  it('say that guests can’t invite, and that a community is set before its name is known', () => {
+    const values = foldValues({ ...three, guestsCanInvite: false, communityId: 'c1' }, nothing);
+    expect(values.who.slice(2)).toEqual([
+      "Guests can't invite friends",
+      "One of your communities. We couldn't load its name yet.",
+    ]);
   });
 
   it('say what was chosen, and that a private address is for the people who are in', () => {
@@ -275,6 +298,7 @@ describe('the folded parts', () => {
         hostNote: 'Bring a mug.',
         tagIds: ['b'],
         price: '10',
+        communityId: 'c1',
       },
       {
         tags: [
@@ -290,6 +314,7 @@ describe('the folded parts', () => {
     expect(values.spots[1]).toBe('People pay $11.00. You receive $10.00 each.');
     expect(values.who.slice(1)).toEqual([
       "People see the exact place once they're in",
+      'Guests can invite friends',
       'Bow River Run Club',
     ]);
   });
@@ -301,6 +326,34 @@ describe('the folded parts', () => {
     ]);
     expect(foldsWith({ startsAt: 'x' }, three)).toEqual(['time']);
     expect(foldsWith({ startsAt: 'x' }, emptyDraft())).toEqual([]);
+  });
+});
+
+describe('a change to the form', () => {
+  const form = { draft: three, errors: {}, saving: null };
+
+  it('waits while a save is on its way, so nothing typed is lost with the finished form', () => {
+    const saving = { ...form, saving: 'publish' as const };
+    expect(changed(saving, { title: 'Typed too late' })).toBe(saving);
+    expect(changed(form, { title: 'In time' }).draft.title).toBe('In time');
+  });
+
+  it('takes away the errors it answers: a later start answers a decision time that has passed', () => {
+    const errors = { goNoGoHoursBefore: 'x', title: 'x' };
+    expect(changed({ ...form, errors }, { date: '2027-06-01' }).errors).toEqual({ title: 'x' });
+    expect(changed({ ...form, errors }, { goNoGoHoursBefore: '3' }).errors).toEqual({ title: 'x' });
+  });
+});
+
+describe('a community the person no longer hosts', () => {
+  const kept = { ...three, communityId: 'c1' };
+
+  it('is known only from a list that has loaded without it', () => {
+    expect(hostsNoMore(kept, undefined)).toBe(false);
+    expect(hostsNoMore(kept, [{ id: 'c1' }])).toBe(false);
+    expect(hostsNoMore(kept, [{ id: 'c2' }])).toBe(true);
+    expect(hostsNoMore(kept, [])).toBe(true);
+    expect(hostsNoMore(three, [])).toBe(false);
   });
 });
 
@@ -316,6 +369,7 @@ describe('saving', () => {
     create: vi.fn(async () => HELD),
     update: vi.fn(async () => {}),
     publish: vi.fn(async () => {}),
+    held: vi.fn(async () => {}),
     codeOf: (e: unknown) => (e as { code?: string }).code,
     unanswered: (e: unknown) => (e as Error).message === 'timeout',
     ...over,
@@ -343,6 +397,32 @@ describe('saving', () => {
     expect(await savePlan('publish', input, HELD, again)).toMatchObject({ done: true });
     expect(again.create).not.toHaveBeenCalled();
     expect(again.update).toHaveBeenCalledWith('e1', input);
+  });
+
+  it('keeps the form for a decision time that has passed, at the hours', async () => {
+    const refused = calls({ publish: vi.fn().mockRejectedValue(refusal('go_no_go_passed')) });
+    expect(await savePlan('publish', input, null, refused)).toMatchObject({
+      done: false,
+      saved: HELD,
+    });
+    const { field, message } = refusedField('go_no_go_passed')!;
+    expect(foldsWith({ [field]: message }, three)).toEqual(['spots']);
+    expect(inWords({ [field]: message })).toEqual({
+      goNoGoHoursBefore:
+        'The time to decide has already passed. Pick fewer hours before the start, or a later start.',
+    });
+  });
+
+  it('hands over the id of a new draft before publishing, whatever comes of that', async () => {
+    const c = calls({ publish: vi.fn().mockRejectedValue(refusal('unauthorized')) });
+    await savePlan('publish', input, null, c);
+    expect(c.held).toHaveBeenCalledWith(HELD);
+    expect(vi.mocked(c.held).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(c.publish).mock.invocationCallOrder[0]!,
+    );
+    const again = calls();
+    await savePlan('publish', input, HELD, again);
+    expect(again.held).not.toHaveBeenCalled();
   });
 
   it('starts over when the draft was deleted meanwhile, and only then', async () => {

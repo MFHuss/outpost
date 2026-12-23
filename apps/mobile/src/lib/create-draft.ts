@@ -84,11 +84,19 @@ export interface DraftKeep {
   remove(): Promise<void>;
 }
 
-/** Writes one at a time and in order, so a late write never brings back a draft that was cleared. */
+/**
+ * Writes one at a time and in order, so a late write never brings back a draft that was cleared.
+ * Only the form that was opened last may write: `load` gives it a number, which stops counting
+ * when another form opens or the person signs out. A save that ends after that changes nothing.
+ */
 export function createDraftStore(keep: DraftKeep) {
+  let forms = 0;
+  let open: { form: number; owner: string } | null = null;
   let waiting: { owner: string; draft: CreateDraft } | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let queue: Promise<unknown> = Promise.resolve();
+  let kept = true;
+  const listeners = new Set<() => void>();
 
   function next<T>(run: () => Promise<T>): Promise<T | undefined> {
     const done = queue.then(run).catch((e: unknown) => {
@@ -99,35 +107,71 @@ export function createDraftStore(keep: DraftKeep) {
     return done;
   }
 
+  function setKept(now: boolean) {
+    if (now === kept) return;
+    kept = now;
+    listeners.forEach((l) => l());
+  }
+
+  async function write(value: string) {
+    try {
+      await keep.write(value);
+      setKept(true);
+    } catch (e) {
+      setKept(false);
+      throw e;
+    }
+  }
+
   /** Writes what is waiting now. Resolves once it is stored. */
   function flush(): Promise<unknown> {
     clearTimeout(timer);
     const now = waiting;
     waiting = null;
     if (!now) return queue;
-    return next(() => (isUntouched(now.draft) ? keep.remove() : keep.write(JSON.stringify(now))));
+    return next(() => (isUntouched(now.draft) ? keep.remove() : write(JSON.stringify(now))));
+  }
+
+  function clear(): Promise<unknown> {
+    clearTimeout(timer);
+    waiting = null;
+    setKept(true);
+    return next(() => keep.remove());
   }
 
   return {
     flush,
     /** Remembers the draft, and writes it once the typing pauses. */
-    put(owner: string, draft: CreateDraft) {
-      waiting = { owner, draft };
+    put(form: number, draft: CreateDraft) {
+      if (open?.form !== form) return;
+      waiting = { owner: open.owner, draft };
       clearTimeout(timer);
       timer = setTimeout(() => void flush(), WRITE_AFTER_MS);
     },
-    /** This person's draft, if there is one. Anyone else's is deleted. */
-    async load(owner: string, now: Date): Promise<CreateDraft | null> {
+    /** Opens the form for this person, with their draft if there is one. Anyone else's is deleted. */
+    async load(owner: string, now: Date): Promise<{ form: number; draft: CreateDraft | null }> {
+      const form = ++forms;
       void flush();
+      open = { form, owner };
       const raw = await next(() => keep.read());
       const draft = readDraft(raw ?? null, owner, now);
       if (raw && !draft) await next(() => keep.remove());
-      return draft;
+      return { form, draft };
     },
-    drop(): Promise<unknown> {
-      clearTimeout(timer);
-      waiting = null;
-      return next(() => keep.remove());
+    /** The plan is saved or cleared. The form stays open for the next one. */
+    async drop(form: number): Promise<void> {
+      if (open?.form === form) await clear();
+    },
+    /** The person signed out: the draft goes, and no form open until now can write it again. */
+    close(): Promise<unknown> {
+      open = null;
+      return clear();
+    },
+    /** False from a write that failed until one that works: closing the app loses the draft. */
+    isKept: () => kept,
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
     },
   };
 }
@@ -139,4 +183,4 @@ export const draftStore = createDraftStore({
 });
 
 // A session that ran out is not the person's choice: they sign in again and carry on.
-onSessionCleared(({ refused }) => void (refused ? draftStore.flush() : draftStore.drop()));
+onSessionCleared(({ refused }) => void (refused ? draftStore.flush() : draftStore.close()));

@@ -6,6 +6,7 @@ import {
   GO_NO_GO_HOURS_MAX,
   GO_NO_GO_HOURS_MIN,
   centsFrom,
+  changedErrors,
   eventInputSchema,
   formatInZone,
   shownToAll,
@@ -192,6 +193,38 @@ export function withChange(d: CreateDraft, change: Partial<CreateDraft>): Create
   return next;
 }
 
+export interface FormState {
+  draft: CreateDraft;
+  errors: Record<string, string>;
+  /** What is being saved now. The form is locked meanwhile. */
+  saving: 'draft' | 'publish' | null;
+}
+
+/**
+ * The form after a change. An error goes as soon as what it is about changes. While a save is on
+ * its way nothing changes: a finished form is emptied, and that would take the change with it.
+ */
+export function changed(f: FormState, change: Partial<CreateDraft>): FormState {
+  if (f.saving) return f;
+  const draft = withChange(f.draft, change);
+  const gone = changedErrors(f.errors, f.draft, draft);
+  // The other kind of place has fields, and errors, of its own.
+  if (draft.privateMode !== f.draft.privateMode) {
+    gone.push('venueId', 'privateAddress', 'privateArea', 'repeat');
+  }
+  // The decision time follows the start.
+  if (draft.date !== f.draft.date || draft.time !== f.draft.time) gone.push('goNoGoHoursBefore');
+  return {
+    ...f,
+    draft,
+    errors: Object.fromEntries(Object.entries(f.errors).filter(([k]) => !gone.includes(k))),
+  };
+}
+
+/** The plan names a community that isn't among those the person hosts, once those are loaded. */
+export const hostsNoMore = (d: CreateDraft, hosted: { id: string }[] | undefined): boolean =>
+  !!d.communityId && !!hosted && !hosted.some((c) => c.id === d.communityId);
+
 // The phone's date and time pickers speak in `Date`s of the phone's own time zone. These carry a
 // Calgary date or time through one and back by its parts, so the zone never moves it.
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -248,6 +281,7 @@ export function foldValues(
   d: CreateDraft,
   known: {
     tags: { id: string; label: string }[];
+    /** Its name, once that has loaded. */
     community: string | null;
     payments: PaymentsSetup | undefined;
   },
@@ -286,11 +320,19 @@ export function foldValues(
           : known.payments
             ? t('pay.pricePreview', { allIn: money(allInCents), price: money(priceCents) })
             : t('createPlan.priceHeld'),
+      // Only a paid plan has these.
+      ...(paid && known.payments
+        ? [
+            tDynamic(`pay.policy_${d.refundPolicy}`),
+            t('createPlan.goNoGoValue', { hours: goNoGoHours(d.goNoGoHoursBefore) }),
+          ]
+        : []),
     ],
     who: [
       visibilityText(d.visibility).label,
       shownToAll(d) ? t('createPlan.placeForAll') : t('createPlan.placeForGoing'),
-      ...(known.community ? [known.community] : []),
+      d.guestsCanInvite ? t('event.guestsCanInvite') : t('createPlan.guestsCantInvite'),
+      ...(d.communityId ? [known.community ?? t('createPlan.communityUnnamed')] : []),
     ],
   };
 }
@@ -426,6 +468,7 @@ const REFUSALS: Record<string, { field: string; message?: string }> = {
   paid_no_repeat: { field: 'repeat', message: 'errors.event.paidNoRepeat' },
   paid_no_approval: { field: 'visibility', message: 'errors.event.paidNoApproval' },
   payout_account_required: { field: 'priceCents' },
+  go_no_go_passed: { field: 'goNoGoHoursBefore', message: 'createPlan.goNoGoPassed' },
   not_community_host: { field: 'communityId' },
 };
 
@@ -446,6 +489,8 @@ export interface SaveCalls {
   create(input: EventInput): Promise<{ id: string; slug: string }>;
   update(id: string, input: EventInput): Promise<unknown>;
   publish(id: string): Promise<unknown>;
+  /** The API holds the plan now. Kept before anything else is asked, so it is never made twice. */
+  held(saved: { id: string; slug: string }): Promise<unknown>;
   /** The API's code for a refusal; undefined for anything else. */
   codeOf(error: unknown): string | undefined;
   /** No answer in time, so it may have gone through. */
@@ -483,6 +528,7 @@ export async function savePlan(
     if (!saved) {
       const { id, slug } = await calls.create(input);
       saved = { id, slug };
+      await calls.held(saved);
     }
   } catch (error) {
     return { done: false, saved, error };
