@@ -236,6 +236,35 @@ Each blocked permission was checked against the installed modules' Android sourc
 4. On a release build: each problem code shows the screen, and a correct build starts normally.
 5. When EAS Update is added, turn on update code signing (MOB-15).
 
+## Making a build
+
+*Added 2026-12-22. Checked with `expo config`, `expo prebuild` (Android), `expo export` for both platforms and EAS CLI 28.5's own reader of `eas.json`. No EAS build has run, because no Expo account exists.* This section replaces older lines on this page that call the icon, the splash image and `assetlinks.json` missing.
+
+| Profile in `eas.json` | What it is | Talks to | Values come from the EAS environment |
+|---|---|---|---|
+| `development` | Development client for a phone; loads the JavaScript from Metro | Whatever `.env.local` says | `development` |
+| `preview` | A release build for testers, installed from a link | Staging | `preview` |
+| `production` | The store build | Production | `production` |
+
+**Once, when the accounts exist** (in `apps/mobile`, with [EAS CLI](https://docs.expo.dev/eas/cli/) 28.5 or later):
+
+1. `eas init`. It creates the project, prints its ID and **ends with an error**, because it cannot write to a TypeScript config. Paste the ID into `COMMITTED_PROJECT_ID` in `app.config.ts` and commit it. It is an identifier, not a secret.
+2. Store the values with `eas env:set --name <name> --value <value> --environment preview --visibility plaintext`, then again for `production`:
+   - `EXPO_PUBLIC_AUTH_MODE` (`cognito`), `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_WEB_URL`, `EXPO_PUBLIC_COGNITO_DOMAIN`, `EXPO_PUBLIC_COGNITO_CLIENT_ID`. Required.
+   - `APP_BUNDLE_ID`. Required for `production`. It can never change after the first upload.
+   - `APP_LINK_DOMAIN`, `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `EXPO_PUBLIC_SUPPORT_EMAIL`. Optional: without them, web links stay in the browser, payments say they are off, and no support address shows.
+3. Android push: download `google-services.json` from the Firebase project (its Android app must have the same package as `APP_BUNDLE_ID`) and store it as a file: `eas env:set --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json --environment preview --visibility secret`, then for `production`, and for `development` if pushes should work there. Then give Expo the [FCM V1 key](https://docs.expo.dev/push-notifications/fcm-credentials/) with `eas credentials`.
+4. Links: on the web app, set `ANDROID_PACKAGE`, `ANDROID_CERT_SHA256`, `APPLE_TEAM_ID` and `IOS_BUNDLE_ID` (`apps/web/.env.example`). Until then both `.well-known` files answer 404.
+
+**Each time:** `eas build --profile preview --platform android` (or `ios`, after registering each iPhone with `eas device:create`), and for the stores `eas build --profile production` then `eas submit --profile production`. Android goes to Play's internal testing track as a draft.
+
+- **A build with a missing value stops** and lists every missing name. The project ID is checked on your machine; the rest on Expo's, before anything compiles, because EAS CLI reads the config before it has the stored values.
+- **Build from a clean checkout.** `requireCommit` uploads the last commit only, so local files and other worktrees never go to Expo. EAS CLI counts untracked files as changes and offers to commit them: say no, and use a fresh clone or worktree.
+- **Versions.** Raise `version` in `app.config.ts` by hand for each store release. Expo counts the iOS build number and Android version code and raises them for `preview` and `production` ([docs](https://docs.expo.dev/build-reference/app-versions/)).
+- **Artwork.** Every size is drawn from `assets/mark.svg`, the same signpost as `src/components/wordmark.tsx`. For a new logo, replace that file (any `viewBox`), run `pnpm --filter @outpost/mobile icons`, look at the results at small sizes and commit the PNGs. It also draws the web's `favicon.ico`.
+- **iOS permission texts and privacy manifest.** Apple wants a text for every protected resource a linked library can reach, [even one the app never uses](https://developer.apple.com/documentation/uikit/requesting-access-to-protected-resources), so camera, reminders, motion and Face ID say plainly that Outpost does not use them. The manifest repeats the reasons from the libraries' own `PrivacyInfo.xcprivacy` files, as [Expo advises](https://docs.expo.dev/guides/apple-privacy/). Add a library, check for its file. The store privacy answers are in [store-listing.md](../operations/store-listing.md).
+- **Still to check on the first iOS build:** the merged `Info.plist`, Xcode's privacy report, and whether Apple's upload email asks for more reasons.
+
 ## Styling recommendation
 
 **Recommendation: keep `StyleSheet` plus tokens for now; move to NativeWind v5 once it's stable. The owner decides** (this answers the open question in [open-questions.md](../open-questions.md)).
