@@ -79,8 +79,12 @@ export function WeekStrip({
 
   return (
     <div className="flex flex-col gap-2">
-      {/* The padding, taken back by the margin, keeps the focus ring inside the scroll box. */}
-      <ol aria-label={t('weekStrip.label')} className="-m-1.5 flex gap-0.5 overflow-x-auto p-1.5">
+      {/* The padding, taken back by the margin, keeps the focus ring inside the scroll box, and
+          `relative` the words for screen readers: they would widen the page otherwise. */}
+      <ol
+        aria-label={t('weekStrip.label')}
+        className="relative -m-1.5 flex gap-0.5 overflow-x-auto p-1.5"
+      >
         {days.map((day) => {
           const chosen = day.date === selected;
           const mark = markOf(day);

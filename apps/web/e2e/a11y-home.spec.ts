@@ -56,6 +56,10 @@ test('the week as a list, on a small phone and by keyboard', async ({ page, me }
   await expect(page.getByText(t('week.endCount', { count: 2 }))).toBeVisible();
   expect(await sideways(page)).toBe(0);
   await checkA11yLightDark(page, 'home-week');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  expect(await sideways(page), 'at twice the text size').toBe(0);
+  await page.evaluate(() => (document.documentElement.style.fontSize = ''));
 
   // The strip leads to its day, and the next Tab goes on from there.
   const last = weekDays(new Date()).at(-1)!;
