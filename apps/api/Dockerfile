@@ -12,7 +12,7 @@
 # Both FROM lines are pinned by the digest of the multi-architecture index
 # (ADR 0046). Keep the tag in front of the digest: Dependabot's Docker updates
 # bump both, and the .nvmrc check in ci.yml reads the tag.
-FROM node:22.23.5-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS base
+FROM node:22.24.0-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
 WORKDIR /repo
@@ -40,7 +40,7 @@ RUN mkdir -p /opt/migrate \
       "prisma@$(node -p "require('/tmp/api-package.json').dependencies.prisma")" \
       "dotenv@$(node -p "require('/tmp/api-package.json').dependencies.dotenv")"
 
-FROM node:22.23.5-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS app
+FROM node:22.24.0-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS app
 # Debian security updates published since the base image was built (SOC-APP-03),
 # with the package lists removed in the same layer.
 # A cached layer keeps the packages of the day it was first built, so later
