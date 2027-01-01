@@ -25,6 +25,6 @@
   "devDependencies": {
     "@maplibre/maplibre-gl-style-spec": "^26.11.0",
     "@protomaps/basemaps": "^5.7.2",
-    "style-dictionary": "^5.8.0"
+    "style-dictionary": "^5.8.1"
   }
 }
